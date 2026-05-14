@@ -8,7 +8,9 @@ export async function getItineraryViewModel(id: string): Promise<ItineraryViewMo
     supabase.from("itinerary_days").select("id, day_number, date, title, summary, sort_order").eq("itinerary_id", id).order("sort_order"),
     supabase
       .from("activities")
-      .select("id, day_id, activity_type, time_slot, title, description, category, notes, place_name, address, latitude, longitude, sort_order")
+      .select(
+        "id, day_id, activity_type, time_slot, title, description, category, notes, place_name, address, latitude, longitude, estimated_duration_minutes, sort_order",
+      )
       .eq("itinerary_id", id)
       .order("sort_order"),
   ]);

@@ -49,7 +49,7 @@ export const generatedItinerarySchema = z.object({
   destination: z.string().min(1),
   startDate: z.string().date().optional(),
   endDate: z.string().date().optional(),
-  locale: z.enum(["en", "es"]),
+  locale: z.literal("en"),
   days: z.array(generatedDaySchema).min(1),
 });
 
@@ -72,7 +72,7 @@ export const itineraryGenerationInputSchema = z
     destination: z.string().trim().min(2).max(120),
     startDate: z.string().date().optional().or(z.literal("")),
     endDate: z.string().date().optional().or(z.literal("")),
-    locale: z.enum(["en", "es"]),
+    locale: z.literal("en"),
   })
   .refine(
     (value) => {

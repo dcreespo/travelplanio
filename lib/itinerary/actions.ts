@@ -6,7 +6,6 @@ import { redirect } from "next/navigation";
 
 import { buildItineraryPrompt, itineraryPromptVersion } from "@/lib/ai/itinerary-prompt";
 import { getRequiredEnv } from "@/lib/env";
-import { isLocale, type Locale } from "@/lib/i18n/config";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 import { addDays, getItineraryDayCount } from "@/lib/itinerary/dates";
 import { generatedItinerarySchema, itineraryGenerationInputSchema, type PersistedItinerary } from "@/lib/itinerary/schema";
@@ -19,11 +18,6 @@ export type GenerateItineraryState = {
 
 function cleanOptionalDate(value: string | undefined) {
   return value ? value : undefined;
-}
-
-function getSafeLocale(formData: FormData): Locale {
-  const locale = String(formData.get("locale") ?? "en");
-  return isLocale(locale) ? locale : "en";
 }
 
 function normalizeItinerary(itinerary: PersistedItinerary, dayCount: number, startDate?: string, endDate?: string): PersistedItinerary {
@@ -68,16 +62,15 @@ async function createGenerationRecord(userId: string, destination: string, start
 }
 
 export async function generateItineraryAction(_state: GenerateItineraryState, formData: FormData): Promise<GenerateItineraryState> {
-  const locale = getSafeLocale(formData);
   const input = itineraryGenerationInputSchema.safeParse({
     destination: formData.get("destination"),
     startDate: formData.get("startDate"),
     endDate: formData.get("endDate"),
-    locale,
+    locale: "en",
   });
 
   if (!input.success) {
-    return { error: getDictionary(locale).itinerary.invalidGeneration };
+    return { error: getDictionary("en").itinerary.invalidGeneration };
   }
 
   const supabase = await createSupabaseServerClient();
@@ -86,7 +79,7 @@ export async function generateItineraryAction(_state: GenerateItineraryState, fo
   } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect(`/${locale}/login`);
+    redirect("/login");
   }
 
   const startDate = cleanOptionalDate(input.data.startDate);
@@ -121,7 +114,7 @@ export async function generateItineraryAction(_state: GenerateItineraryState, fo
         destination: enriched.destination,
         start_date: startDate ?? null,
         end_date: endDate ?? null,
-        locale,
+        locale: "en",
         ai_model: model,
         prompt_version: itineraryPromptVersion,
       })
@@ -188,5 +181,5 @@ export async function generateItineraryAction(_state: GenerateItineraryState, fo
     return { error: message };
   }
 
-  redirect(`/${locale}/app/itineraries/${createdItineraryId}`);
+  redirect(`/app/itineraries/${createdItineraryId}`);
 }

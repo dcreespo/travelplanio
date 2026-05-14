@@ -1,89 +1,89 @@
 # Travelplanio Design Architecture
 
-Travelplanio should feel like a focused travel planning workspace: calm, structured, readable, and fast to navigate. The interface should support repeated planning work without feeling like a marketing template.
+Travelplanio should now follow the v0 redesign as the primary UI direction: visual, image-led, fast to scan, and focused on turning AI-generated itinerary data into a polished trip planning product.
 
 ## Product Feel
 
-- Modern, minimal, and practical.
-- Dark mode is the default; light mode must be equally polished.
-- The app should feel like a travel operations tool with enough warmth from destination imagery, map textures, and route-oriented composition.
-- Avoid decorative UI that does not help planning, scanning, editing, or navigation.
+- Modern, expressive, and travel-oriented.
+- The first version is English-only.
+- The v0 visual design is the fixed product theme; there is no language switcher and no dark/light mode switcher.
+- The landing page can stay mostly static and conversion-focused.
+- Authenticated app pages must connect the v0 UI to real Supabase and itinerary data where the product already has working behavior.
+- Placeholder v0 interactions may remain temporarily, even when they do not persist.
 
 ## Navigation
 
-- Every primary route uses a consistent top header.
-- Public routes show:
-  - Travelplanio brand link.
-  - Section anchors ordered by landing hierarchy when relevant.
-  - Signed-out users see sign in, language switcher, theme switcher, and a primary planning CTA.
-  - Signed-in users see a direct app/dashboard entry instead of sign in or start planning.
-- Authenticated app routes show:
-  - Travelplanio brand link.
-  - Dashboard and new itinerary links as the primary product actions.
-  - Language switcher, theme switcher, and logout action.
-- The profile route is `/{locale}/app/profile`.
-- Profile editing is secondary and should not be the primary navbar destination.
-- Navigation should remain compact on mobile and avoid overflowing button text.
-- Mobile navigation uses a full-screen hamburger menu instead of wrapping desktop links.
-- The landing page includes a simple centered footer with brand copy and copyright.
+- Primary routes are English-only and not locale-prefixed.
+- Locale-prefixed `/en/*` and `/es/*` paths are not part of the first version.
+- Public signed-out navigation shows the Travelplanio brand, landing anchors, login, and get-started actions.
+- Public signed-in navigation hides login and get-started actions.
+- Public signed-in navigation shows a settings gear and a user icon.
+- Authenticated app navigation also shows a settings gear and a user icon.
+- The user icon opens a menu whose first item is Dashboard and second item is View Profile.
+- The user menu does not include Settings because settings are represented by the gear icon.
+- Mobile navigation should keep the v0 layout language while preserving access to dashboard, create trip, profile, and sign out.
 
 ## Layout
 
-- Use full-width page shells with constrained inner content.
-- Avoid page-level cards nested inside other cards.
-- Cards are reserved for repeated items, forms, panels, modals, and framed workspace sections.
-- Public pages use generous but not oversized spacing.
-- App pages use denser spacing, clear hierarchy, and predictable action placement.
-- Itinerary pages use a left planning panel and right sticky map on desktop; mobile keeps the existing list/map switch.
+- Use the v0 landing layout and content hierarchy as the replacement public experience.
+- Use the v0 dashboard layout for saved trips, search, create-trip entry, and visual trip cards.
+- Use the v0 itinerary layout for trip detail pages while preserving Travelplanio's existing editable itinerary behavior.
+- Itinerary pages keep the real interactive map implementation instead of the v0 static map mock.
+- Desktop itinerary pages should keep a clear planning panel and map area.
+- Mobile itinerary pages should remain usable without overlapping controls, images, cards, or map content.
 
 ## Visual System
 
-- Use Geist Sans for product UI text and Geist Mono for code-like text.
-- Use a dark neutral base with blue/teal route accents and restrained warm highlights.
-- Avoid one-note palettes dominated by only one hue.
-- Border radius should generally stay at `8px` or less for buttons, inputs, cards, and panels.
-- Use subtle borders, low-contrast surfaces, and shadows only where depth clarifies hierarchy.
-- Marketing cards can use playful edge motion and moving border highlights on hover, but avoid generic glow-only effects.
-- Text should never depend on viewport-scaled font sizes.
-- Interactive elements must have clear hover, focus, disabled, and active states.
+- Use the v0 color palette, spacing rhythm, card styling, icon language, and motion patterns as the baseline.
+- Use local default travel imagery anywhere the v0 UI expects trip or activity images and real dynamic imagery is not available yet.
+- Avoid remote placeholder image dependencies in production UI unless a real image provider has been intentionally added.
+- Keep focus states visible and controls reachable by keyboard.
+- Use lucide icons for navigation, trip actions, settings, user menu, and compact controls.
+- Keep text sizing stable across viewport sizes and prevent label overflow on mobile.
 
 ## Components
 
-- Use `Button` for clear commands and icon buttons for compact tools.
-- Use lucide icons where icons improve scanability.
-- Use form labels, help text, and error messages close to the relevant control.
-- Use badges for state such as public/private, read-only, or itinerary timing.
-- Reusable shell components should live under `components/navigation/`.
+- Reuse existing shadcn/ui primitives where they already match the v0 UI.
+- Import or adapt v0 components only after checking they do not break existing auth, persistence, routing, or map behavior.
+- Preserve existing server actions and data-loading boundaries for login, signup, profile, itinerary generation, editing, sharing, and logout.
+- Replace static v0 trip arrays with real itinerary data from Supabase.
+- Use a shared default travel image component or constant for trip and activity image slots.
+- Keep placeholder controls for favorites, duplicate trip, settings, subscription, notifications, and explore as mock UI until their behavior is implemented.
+- Placeholder controls must not write to Supabase or call mutating server actions.
 
 ## Page Patterns
 
 - Landing page:
-  - First viewport must identify Travelplanio immediately.
-  - Primary CTA goes to signup; secondary CTA can go to the app/profile route.
-  - The first screen should preview the actual itinerary/map experience with a concrete route-style itinerary.
+  - Use the v0 landing sections and static content.
+  - Signed-out calls to action link to signup or login.
+  - Signed-in users see settings and user controls instead of login and get started.
 - Auth pages:
-  - Use the shared public header.
-  - Keep forms centered in a split, useful layout rather than isolated full-screen cards.
+  - Keep real Supabase auth flows.
+  - Restyle login and signup to match the v0 visual language.
 - Dashboard:
-  - Welcome area, primary create action, profile status, and recent itineraries should be visible without hunting.
-  - Empty state should give a direct create action.
+  - Show saved itineraries as v0-style trip cards.
+  - Use real saved itinerary data.
+  - Show the local default travel image for every trip until dynamic trip imagery exists.
+  - Keep v0 mock interactions for favorites, duplicate, and overflow actions until persistence is added.
 - New itinerary:
-  - Focus on destination and dates.
-  - Keep guidance concise and operational.
+  - Use the v0 create-trip form style.
+  - Keep the existing destination and optional date behavior.
+  - Keep existing AI generation and save flow.
 - Itinerary workspace:
-  - Title, destination/date metadata, share controls, public link, and coordinate refresh actions should be grouped consistently.
-  - Activity cards must be easy to scan before editing.
-  - Read-only public itineraries should look polished, not like disabled owner pages.
-  - Public sharing uses explicit Private/Public actions rather than a checkbox.
+  - Prefer the v0 trip detail layout.
+  - Keep existing sharing and read-only public behavior.
+  - Keep edit, reorder, add, and delete controls as v0-style placeholder UI until those behaviors are rebuilt into the new detail layout.
+  - Use the current Travelplanio map implementation with MapLibre, MapTiler, ordered pins, route line, popups, and the existing fallback provider behavior.
+  - Use default travel imagery for activity image slots until a real provider is introduced.
 
 ## Accessibility and Responsiveness
 
-- Maintain visible focus states for keyboard users.
-- Use semantic headings in page order.
-- Keep controls reachable and labels explicit.
+- Maintain semantic heading order.
+- Keep keyboard focus states visible.
 - Avoid text overlap on narrow screens.
-- Mobile headers may wrap into two rows but should keep primary navigation usable.
-- Spanish routes should use fully translated, polished UI copy rather than partial labels or mixed-language controls.
+- Ensure image overlays preserve readable contrast.
+- Ensure map containers have stable dimensions before initialization.
+- Verify landing, dashboard, create trip, and itinerary pages at mobile and desktop widths.
 
 ## Spec Alignment
 
@@ -94,4 +94,4 @@ The design must stay aligned with:
 - `specs/accounts-data-sharing.md`
 - `specs/application-architecture.md`
 
-Update this file when the visual language, navigation model, or page layout architecture changes.
+Update this file when the visual language, navigation model, route model, or page layout architecture changes.

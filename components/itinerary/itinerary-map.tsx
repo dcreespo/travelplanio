@@ -3,18 +3,15 @@
 import maplibregl from "maplibre-gl";
 import type { GeoJSONSource } from "maplibre-gl";
 import dynamic from "next/dynamic";
-import { useTheme } from "next-themes";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { MapPoint } from "@/components/itinerary/map-types";
 import type { ItineraryViewModel } from "@/components/itinerary/types";
-import type { Locale } from "@/lib/i18n/config";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 import { resolveMapTilerStyleUrl } from "@/lib/maps/maptiler-styles";
 
 type ItineraryMapProps = {
   itinerary: ItineraryViewModel;
-  locale: Locale;
 };
 
 const routeSourceId = "travelplanio-route";
@@ -413,12 +410,10 @@ function MapLibreItineraryMap({ points, styleUrl, copy }: { points: MapPoint[]; 
   );
 }
 
-export function ItineraryMap({ itinerary, locale }: ItineraryMapProps) {
+export function ItineraryMap({ itinerary }: ItineraryMapProps) {
   const configuredProvider = process.env.NEXT_PUBLIC_MAP_PROVIDER?.trim().toLowerCase();
-  const { resolvedTheme } = useTheme();
-  const mapTheme = resolvedTheme === "light" ? "light" : "dark";
-  const styleUrl = resolveMapTilerStyleUrl(mapTheme);
-  const copy = getDictionary(locale).itinerary;
+  const styleUrl = resolveMapTilerStyleUrl();
+  const copy = getDictionary("en").itinerary;
   const points = useMemo(
     () => {
       const mappableActivities = [...itinerary.days]

@@ -1,6 +1,6 @@
 # Itinerary Planning
 
-Travelplanio lets authenticated users generate, save, edit, reorder, map, and share day-by-day itineraries for a single destination.
+Travelplanio lets authenticated users generate, save, map, and share day-by-day itineraries for a single destination. Edit, add, delete, and reorder controls may appear as v0-style placeholder UI until those behaviors are rebuilt into the new detail layout.
 
 ## User Capabilities
 
@@ -10,15 +10,16 @@ Travelplanio lets authenticated users generate, save, edit, reorder, map, and sh
 - Users with dates receive one itinerary day per calendar day in the selected range.
 - Each generated day includes two morning activities, one lunch place, two afternoon activities, and one dinner place.
 - Users can save generated itineraries to their account.
-- Users can edit activity title, notes, time period, place details, and ordering.
-- Users can delete activities from a day.
-- Users can add new activities to an existing day.
-- Users can reorder activities by drag and drop within a day.
+- Users can see v0-style controls for editing, deleting, adding, and reordering itinerary content.
+- Placeholder edit, delete, add, and reorder controls do not persist data until those behaviors are rebuilt into the new detail layout.
 - Users can view activities grouped by day.
 - Users can view activity locations and itinerary order on a map.
 - Users see simple sequential map pin numbers, while day and stop context remains available in map popups and itinerary cards.
 - Mobile users can switch between itinerary view and map view.
 - Desktop users can see the itinerary panel and map at the same time.
+- Users see the v0 trip layout adapted to real saved itinerary data.
+- Users may see trip and activity image slots populated by one local default travel image until destination/activity image enrichment is implemented.
+- Users may see v0-style controls such as favorites, duplicate trip, and overflow menus before those actions persist data.
 
 ## AI Generation Requirements
 
@@ -35,7 +36,8 @@ Travelplanio lets authenticated users generate, save, edit, reorder, map, and sh
 - Google Places is used for place search and place enrichment.
 - MapLibre GL JS is used for interactive world map display.
 - MapTiler provides the map styles and tiles.
-- The map uses MapTiler `basic-v2` in light mode and `dataviz-dark` in dark mode.
+- The map uses the existing Travelplanio interactive map implementation, including the current Leaflet fallback path when configured.
+- The map uses a single polished MapTiler style that fits the fixed v0 visual design.
 - The map has no user-facing style selector in the MVP.
 - The map shows sequential numbered pins for itinerary activities with visual ordering.
 - Map pin popups include day and stop context plus the activity title.
@@ -46,12 +48,13 @@ Travelplanio lets authenticated users generate, save, edit, reorder, map, and sh
 
 ## Editing Constraints
 
-- Only itinerary owners can edit saved itinerary content.
+- Only itinerary owners can edit saved itinerary content once editing behavior is enabled in the v0 detail layout.
 - Non-owners can only view shared itineraries when public sharing is enabled.
 - Shared itineraries are always read-only for non-owners.
-- Drag-and-drop updates preserve each activity's day membership unless a future feature explicitly allows cross-day moves.
+- Drag-and-drop updates preserve each activity's day membership once reorder behavior is enabled unless a future feature explicitly allows cross-day moves.
 - Activity ordering is stored as durable sort values, not inferred from render order.
 - Map rendering derives visual pin order from itinerary day order and activity sort order.
+- Placeholder-only controls must not call mutating server actions or write to Supabase until their behavior is implemented.
 
 ## Phase 2 Readiness
 
@@ -68,7 +71,7 @@ Travelplanio lets authenticated users generate, save, edit, reorder, map, and sh
 
 ## Source
 
-- Planned: `app/[locale]/itineraries/`
+- Planned: `app/itineraries/`
 - Planned: `app/api/itineraries/`
 - Planned: `components/itinerary/`
 - Planned: `lib/ai/`

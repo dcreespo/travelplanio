@@ -1,5 +1,3 @@
-import type { Locale } from "@/lib/i18n/config";
-
 export type ItineraryActivity = {
   id: string;
   day_id: string;
@@ -13,6 +11,7 @@ export type ItineraryActivity = {
   address: string | null;
   latitude: number | null;
   longitude: number | null;
+  estimated_duration_minutes: number | null;
   sort_order: number;
 };
 
@@ -38,6 +37,5 @@ export type ItineraryViewModel = {
 
 export type ItineraryComponentProps = {
   itinerary: ItineraryViewModel;
-  locale: Locale;
   readonly?: boolean;
 };

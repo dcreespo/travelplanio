@@ -6,8 +6,8 @@ type BuildItineraryPromptInput = ItineraryGenerationInput & {
 
 export const itineraryPromptVersion = "travelplanio-itinerary-v1";
 
-export function buildItineraryPrompt({ destination, startDate, endDate, locale, dayCount }: BuildItineraryPromptInput) {
-  const language = locale === "es" ? "Spanish" : "English";
+export function buildItineraryPrompt({ destination, startDate, endDate, dayCount }: BuildItineraryPromptInput) {
+  const language = "English";
   const dateInstruction = startDate && endDate ? `Use dates from ${startDate} through ${endDate}.` : "No dates were provided. Generate exactly one day and omit date fields.";
 
   return `Create a practical, route-aware travel itinerary for ${destination}.

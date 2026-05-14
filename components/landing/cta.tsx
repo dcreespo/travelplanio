@@ -1,0 +1,40 @@
+import Link from "next/link";
+import { ArrowRight, Sparkles } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+
+export function CTA() {
+  return (
+    <section className="px-4 py-24 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-4xl">
+        <div className="group relative overflow-hidden rounded-3xl border border-border bg-card p-12 text-center transition-all duration-500 hover:border-primary/30 hover:shadow-2xl hover:shadow-primary/10">
+          <div className="pointer-events-none absolute inset-0 overflow-hidden">
+            <div className="absolute -right-24 -top-24 h-96 w-96 rounded-full bg-primary/10 blur-3xl transition-transform duration-700 group-hover:scale-110 group-hover:bg-primary/15" />
+            <div className="absolute -bottom-24 -left-24 h-96 w-96 rounded-full bg-primary/5 blur-3xl transition-transform duration-700 group-hover:scale-110 group-hover:bg-primary/10" />
+          </div>
+
+          <div className="relative">
+            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1">
+              <Sparkles className="h-3 w-3 animate-pulse text-primary" />
+              <span className="text-xs font-medium text-primary">No credit card required</span>
+            </div>
+
+            <h2 className="text-balance mb-4 text-3xl font-bold text-card-foreground transition-colors duration-500 group-hover:text-primary/90 sm:text-4xl md:text-5xl">Ready to plan your next adventure?</h2>
+            <p className="mx-auto mb-8 max-w-xl text-lg text-muted-foreground">Join 50,000+ travelers who use Travelplanio to create unforgettable journeys. Start planning for free today.</p>
+            <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
+              <Link href="/signup">
+                <Button size="lg" className="btn-bounce bg-primary px-8 py-6 text-base text-primary-foreground transition-all duration-300 hover:bg-primary/90 hover:shadow-xl hover:shadow-primary/30 group/btn">
+                  Start Planning Free
+                  <ArrowRight className="ml-2 h-5 w-5 transition-transform duration-300 group-hover/btn:translate-x-1" />
+                </Button>
+              </Link>
+              <Button variant="outline" size="lg" className="border-border px-8 py-6 text-base text-card-foreground transition-all duration-300 hover:border-primary/50 hover:bg-secondary">
+                Schedule a Demo
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

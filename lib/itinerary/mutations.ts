@@ -4,15 +4,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { isLocale, type Locale } from "@/lib/i18n/config";
 import { activityTypeSchema, timeSlotSchema } from "@/lib/itinerary/schema";
 import { findGooglePlace } from "@/lib/places/google";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-
-function getLocale(formData: FormData): Locale {
-  const locale = String(formData.get("locale") ?? "en");
-  return isLocale(locale) ? locale : "en";
-}
 
 function getRequiredString(formData: FormData, name: string) {
   const value = String(formData.get(name) ?? "").trim();
@@ -24,25 +18,23 @@ function getRequiredString(formData: FormData, name: string) {
   return value;
 }
 
-function revalidateItinerary(locale: Locale, itineraryId: string) {
-  revalidatePath(`/${locale}/app/itineraries/${itineraryId}`);
-  revalidatePath(`/${locale}/itineraries/${itineraryId}`);
-  revalidatePath(`/${locale}/app`);
+function revalidateItinerary(itineraryId: string) {
+  revalidatePath(`/app/itineraries/${itineraryId}`);
+  revalidatePath(`/itineraries/${itineraryId}`);
+  revalidatePath("/app");
 }
 
 export async function updateShareAction(formData: FormData) {
-  const locale = getLocale(formData);
   const itineraryId = getRequiredString(formData, "itineraryId");
   const visibility = String(formData.get("visibility") ?? "");
   const isPublic = visibility ? visibility === "public" : formData.get("isPublic") === "on";
   const supabase = await createSupabaseServerClient();
 
   await supabase.from("itineraries").update({ is_public: isPublic }).eq("id", itineraryId);
-  revalidateItinerary(locale, itineraryId);
+  revalidateItinerary(itineraryId);
 }
 
 export async function updateActivityAction(formData: FormData) {
-  const locale = getLocale(formData);
   const itineraryId = getRequiredString(formData, "itineraryId");
   const activityId = getRequiredString(formData, "activityId");
   const supabase = await createSupabaseServerClient();
@@ -60,21 +52,19 @@ export async function updateActivityAction(formData: FormData) {
     .eq("id", activityId)
     .eq("itinerary_id", itineraryId);
 
-  revalidateItinerary(locale, itineraryId);
+  revalidateItinerary(itineraryId);
 }
 
 export async function deleteActivityAction(formData: FormData) {
-  const locale = getLocale(formData);
   const itineraryId = getRequiredString(formData, "itineraryId");
   const activityId = getRequiredString(formData, "activityId");
   const supabase = await createSupabaseServerClient();
 
   await supabase.from("activities").delete().eq("id", activityId).eq("itinerary_id", itineraryId);
-  revalidateItinerary(locale, itineraryId);
+  revalidateItinerary(itineraryId);
 }
 
 export async function addActivityAction(formData: FormData) {
-  const locale = getLocale(formData);
   const itineraryId = getRequiredString(formData, "itineraryId");
   const dayId = getRequiredString(formData, "dayId");
   const activityType = activityTypeSchema.parse(String(formData.get("activityType") ?? "activity"));
@@ -97,11 +87,10 @@ export async function addActivityAction(formData: FormData) {
     sort_order: sortOrder,
   });
 
-  revalidateItinerary(locale, itineraryId);
+  revalidateItinerary(itineraryId);
 }
 
 const reorderSchema = z.object({
-  locale: z.enum(["en", "es"]),
   itineraryId: z.string().uuid(),
   dayId: z.string().uuid(),
   activityIds: z.array(z.string().uuid()).min(1),
@@ -117,11 +106,10 @@ export async function reorderActivitiesAction(input: z.infer<typeof reorderSchem
     ),
   );
 
-  revalidateItinerary(data.locale, data.itineraryId);
+  revalidateItinerary(data.itineraryId);
 }
 
 export async function refreshItineraryPlacesAction(formData: FormData) {
-  const locale = getLocale(formData);
   const itineraryId = getRequiredString(formData, "itineraryId");
   const supabase = await createSupabaseServerClient();
   const { data: itinerary } = await supabase.from("itineraries").select("destination").eq("id", itineraryId).single();
@@ -141,7 +129,7 @@ export async function refreshItineraryPlacesAction(formData: FormData) {
   try {
     for (const activity of activities ?? []) {
       const query = [activity.place_name ?? activity.title, activity.address, itinerary.destination].filter(Boolean).join(", ");
-      const place = await findGooglePlace(query, locale);
+      const place = await findGooglePlace(query, "en");
 
       if (!place?.location) {
         continue;
@@ -168,21 +156,21 @@ export async function refreshItineraryPlacesAction(formData: FormData) {
     const message = error instanceof Error ? error.message : "Google Places failed.";
     const reason = message.includes("status 403") ? "places-403" : "places-error";
 
-    redirect(`/${locale}/app/itineraries/${itineraryId}?notice=${reason}`);
+    redirect(`/app/itineraries/${itineraryId}?notice=${reason}`);
   }
 
-  revalidateItinerary(locale, itineraryId);
-  redirect(`/${locale}/app/itineraries/${itineraryId}?notice=${updatedCount > 0 ? "places-updated" : "places-empty"}`);
+  revalidateItinerary(itineraryId);
+  redirect(`/app/itineraries/${itineraryId}?notice=${updatedCount > 0 ? "places-updated" : "places-empty"}`);
 }
 
-export async function requireOwnerOrRedirect(locale: Locale) {
+export async function requireOwnerOrRedirect() {
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect(`/${locale}/login`);
+    redirect("/login");
   }
 
   return user;

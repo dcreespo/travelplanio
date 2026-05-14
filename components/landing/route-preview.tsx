@@ -1,14 +1,9 @@
 import { CalendarDays, Star } from "lucide-react";
 
-import type { Locale } from "@/lib/i18n/config";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 
-type LandingRoutePreviewProps = {
-  locale: Locale;
-};
-
-export function LandingRoutePreview({ locale }: LandingRoutePreviewProps) {
-  const dictionary = getDictionary(locale);
+export function LandingRoutePreview() {
+  const dictionary = getDictionary("en");
 
   return (
     <div id="workspace" className="rounded-lg border bg-card p-3 shadow-2xl shadow-black/10 dark:shadow-black/30">

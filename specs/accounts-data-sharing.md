@@ -13,6 +13,10 @@ Travelplanio stores user profiles and itineraries in Supabase Postgres, with Sup
 - Users can enable or disable public sharing for an itinerary.
 - Anyone can view an itinerary only when its public sharing toggle is enabled.
 - Public viewers cannot edit, reorder, delete, or add itinerary content.
+- Signed-in users on public pages see settings and user controls instead of login and get-started calls to action.
+- Signed-in users can open a user menu whose first option is Dashboard and second option is View Profile.
+- Settings remain available from a gear icon instead of appearing as a duplicate user-menu option.
+- Users may see v0-style account, settings, subscription, notification, favorite, and duplicate-trip controls before those features persist data.
 
 ## Database Schema
 
@@ -117,6 +121,8 @@ ai_generations (
 - Owner views can be editable; public views are read-only.
 - Sensitive API keys remain server-only.
 - Database writes validate ownership and structured data before persistence.
+- Placeholder account and trip controls copied from the v0 UI must not create persistent records or modify user data until their server behavior is implemented.
+- Subscription and billing controls are visual placeholders only in the first version.
 
 ## Related Specs
 
@@ -128,6 +134,6 @@ ai_generations (
 
 - Planned: `lib/supabase/`
 - Planned: `supabase/migrations/`
-- Planned: `app/[locale]/login/`
-- Planned: `app/[locale]/signup/`
-- Planned: `app/[locale]/app/profile/`
+- Planned: `app/login/`
+- Planned: `app/signup/`
+- Planned: `app/app/profile/`

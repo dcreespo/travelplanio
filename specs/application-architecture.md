@@ -1,6 +1,6 @@
 # Application Architecture
 
-Travelplanio is a production-oriented Next.js App Router application with server-side AI, Supabase-backed persistence, internationalized routes, and responsive itinerary/map layouts.
+Travelplanio is a production-oriented Next.js App Router application with server-side AI, Supabase-backed persistence, English-only routes, and responsive itinerary/map layouts.
 
 ## Recommended Architecture
 
@@ -9,14 +9,15 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Use Supabase Auth and Postgres for identity and data.
 - Use Supabase RLS as the primary database authorization layer.
 - Use Tailwind CSS and shadcn/ui for a modern minimalist interface.
-- Use locale-prefixed routes for English and Spanish content.
-- Use dark mode by default with a visible theme switcher.
+- Use English-only, non-locale-prefixed routes for the first version.
+- Do not keep legacy locale redirects; the application should behave like a fresh English-only product.
+- Use the v0 visual design as a fixed theme with no visible language or theme switching.
 - Use Vercel AI SDK with Vercel AI Gateway for AI calls.
 - Use Gemini 3.1 Flash Lite as the configured Gateway model.
 - Use server-side route handlers or server actions for AI generation and database writes.
 - Use Google Places from server-side code for place search and enrichment.
 - Use MapLibre GL JS client-side for interactive map rendering.
-- Use MapTiler styles for the MapLibre base map: `basic-v2` for light mode and `dataviz-dark` for dark mode.
+- Use MapTiler styles for the MapLibre base map, with a single fixed style that fits the v0 UI.
 
 ## Security Requirements
 
@@ -30,14 +31,14 @@ Travelplanio is a production-oriented Next.js App Router application with server
 
 ## Main Routes and Pages
 
-- `/[locale]`: SEO landing page with conversion copy and sign-up calls to action.
-- `/[locale]/login`: login page.
-- `/[locale]/signup`: sign-up page with username and display name collection.
-- `/[locale]/app`: authenticated dashboard with saved itineraries and new generation entry point.
-- `/[locale]/app/profile`: authenticated profile page for viewing and updating username and display name.
-- `/[locale]/app/new`: itinerary generation form.
-- `/[locale]/app/itineraries/[id]`: editable owner itinerary view.
-- `/[locale]/itineraries/[id]`: public read-only itinerary view when sharing is enabled.
+- `/`: SEO landing page with v0 conversion copy and sign-up calls to action.
+- `/login`: login page.
+- `/signup`: sign-up page with username and display name collection.
+- `/app`: authenticated dashboard with saved itineraries and new generation entry point.
+- `/app/profile`: authenticated profile page for viewing and updating username and display name.
+- `/app/new`: itinerary generation form.
+- `/app/itineraries/[id]`: editable owner itinerary view using the v0 trip layout and existing map implementation.
+- `/itineraries/[id]`: public read-only itinerary view when sharing is enabled.
 - `/favicon.svg`: static favicon asset used by root metadata and excluded from the locale proxy.
 - `/sitemap.xml`: sitemap output.
 - `/robots.txt`: robots policy output.
@@ -46,12 +47,10 @@ Travelplanio is a production-oriented Next.js App Router application with server
 
 - `LandingHero`: product positioning, value proposition, and primary CTA.
 - `LandingRoutePreview`: concrete itinerary preview with ordered stops and a visual map panel.
-- `PublicHeader`: shared public navigation with landing anchors, signed-out auth links, signed-in app entry, locale switching, and theme switching.
-- `AppHeader`: shared authenticated navigation for dashboard, new itinerary, theme, locale, and logout.
+- `PublicHeader`: shared public navigation with landing anchors, signed-out auth links, and signed-in settings/user controls.
+- `AppHeader`: shared authenticated navigation for dashboard, trip creation, settings access, profile menu, and logout.
 - `MobileMenu`: full-screen hamburger navigation for public and authenticated mobile headers.
 - `SiteFooter`: landing footer with centered brand copy and copyright.
-- `LocaleSwitcher`: visible language switcher for English and Spanish.
-- `ThemeSwitcher`: dark/light mode control with dark default.
 - Root layout loads Geist Sans and Geist Mono through `next/font/google`.
 - `AuthForm`: shared sign-up and login form patterns.
 - `ItineraryGenerationForm`: destination and optional date input.
@@ -59,9 +58,11 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - `DayPanel`: day grouping and summary display.
 - `ActivityCard`: editable card for activity or meal stop details.
 - `ActivityList`: ordered draggable list scoped to one day.
-- `ItineraryMap`: MapLibre map with theme-aware MapTiler styles, ordered activity pins, and a straight-line route.
+- `ItineraryMap`: MapLibre map with a fixed MapTiler style, ordered activity pins, a straight-line route, and the current fallback provider behavior.
 - `ShareToggle`: owner-only public sharing control.
 - `ReadonlyBanner`: public view indicator for non-owner visitors.
+- `DefaultTravelImage`: local placeholder image used anywhere the v0 UI expects dynamic trip or activity imagery before real image enrichment exists.
+- `UserMenu`: authenticated dropdown whose first item is Dashboard and second item is View Profile; settings remain available from the gear icon rather than as a dropdown item.
 
 ## AI Generation Flow
 
@@ -73,14 +74,15 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Server enriches or verifies place data through Google Places when needed.
 - Server stores itinerary, days, activities, and generation metadata in Supabase.
 - Client renders the saved itinerary from database data, not raw AI output.
+- Image fields in the v0 UI render a local default travel image until destination or activity image data is available.
 
 ## Map and Place Search Strategy
 
 - MVP generation can use AI-provided place candidates, then enrich matches with Google Places.
 - Persist Google Place IDs, display names, addresses, coordinates, and minimal provider metadata.
 - Render persisted coordinates in MapLibre GL JS with MapTiler base styles.
-- Resolve map styles from `NEXT_PUBLIC_MAPTILER_KEY`, `NEXT_PUBLIC_MAPTILER_LIGHT_STYLE`, and `NEXT_PUBLIC_MAPTILER_DARK_STYLE`, with `NEXT_PUBLIC_MAP_STYLE_URL` retained as a legacy fallback.
-- The MapLibre instance should not be recreated for theme changes; style changes update the existing map and restore route overlays after style load.
+- Resolve the fixed map style from `NEXT_PUBLIC_MAPTILER_KEY` or `NEXT_PUBLIC_MAP_STYLE_URL`.
+- The MapLibre instance should not depend on application theme changes because the first version has no user-facing theme switching.
 - MapLibre initialization waits until the map container has non-zero dimensions and resizes with layout changes.
 - If a generated place cannot be confidently matched, save the textual place data and allow later user correction.
 - Phase 2 manual search should reuse the same Google Places server-side integration after an itinerary exists.

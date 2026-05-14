@@ -9,7 +9,7 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 - Users can generate a structured itinerary for one destination using optional start and end dates.
 - Users can save, revise, reorder, and share generated itineraries.
 - Shared itineraries can be viewed by anyone only when the owner enables public sharing.
-- The first version is simple, robust, production-oriented, and avoids unnecessary abstractions.
+- The first version is English-only, simple, robust, production-oriented, and avoids unnecessary abstractions.
 
 ## MVP Scope
 
@@ -25,10 +25,11 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 - Users can edit, delete, add, and reorder activities within days.
 - Desktop view shows itinerary/activity panels on the left and an interactive map on the right.
 - Mobile view lets users switch between itinerary and map views.
-- The map uses a single polished style per theme: clean light map in light mode and low-noise dark map in dark mode.
-- English and Spanish are supported with visible language switching.
-- Locale-prefixed URLs use `/en` and `/es`.
-- Dark mode is the default, and light mode is available.
+- The map uses the existing interactive map implementation with one polished fixed style for the v0 visual design.
+- English is the only supported language in the first version.
+- Primary routes are not locale-prefixed.
+- Locale-prefixed `/en/*` and `/es/*` routes are not supported in the first version.
+- The v0 visual design is the fixed theme for the first version; users do not switch between dark and light modes.
 - UI is modern, minimalist, responsive, and built with Tailwind and shadcn/ui.
 - Landing and public pages include clean URLs, metadata, sitemap, robots rules, and conversion-oriented copy.
 
@@ -49,8 +50,11 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 - Real-time multiplayer presence.
 - Offline mode.
 - Payments or subscriptions.
+- Persistent favorites, duplicate-trip behavior, account settings, notification preferences, subscription management, and public trip exploration.
 - Native mobile apps.
 - User-selectable map styles such as satellite, outdoor, or watercolor.
+- User-selectable theme modes.
+- Spanish localization.
 - Phase 2 AI editing actions.
 - Manual place search before an initial itinerary exists.
 
@@ -61,6 +65,7 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 - Supabase service role keys and AI API keys are never exposed to the browser.
 - AI responses are validated before saving.
 - Phase 2 needs should influence data shape, not add MVP UI or behavior.
+- Placeholder UI copied from the v0 design may be visible before backing functionality exists, but it must not imply durable database changes unless the behavior is actually implemented.
 
 ## Related Specs
 
@@ -70,7 +75,6 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 
 ## Source
 
-- Planned: `app/[locale]/`
-- Planned: `messages/`
+- Planned: `app/`
 - Planned: `app/sitemap.ts`
 - Planned: `app/robots.ts`

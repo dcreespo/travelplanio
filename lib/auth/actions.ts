@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 
 import { loginSchema, profileSchema, signupSchema } from "@/lib/auth/schemas";
-import { isLocale, type Locale } from "@/lib/i18n/config";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -13,20 +12,14 @@ export type AuthActionState = {
   message?: string;
 };
 
-function getLocale(formData: FormData): Locale {
-  const locale = String(formData.get("locale") ?? "en");
-  return isLocale(locale) ? locale : "en";
-}
-
 export async function loginAction(_state: AuthActionState, formData: FormData): Promise<AuthActionState> {
-  const locale = getLocale(formData);
   const input = loginSchema.safeParse({
     email: formData.get("email"),
     password: formData.get("password"),
   });
 
   if (!input.success) {
-    return { error: getDictionary(locale).auth.invalidLogin };
+    return { error: getDictionary("en").auth.invalidLogin };
   }
 
   const supabase = await createSupabaseServerClient();
@@ -36,11 +29,10 @@ export async function loginAction(_state: AuthActionState, formData: FormData): 
     return { error: error.message };
   }
 
-  redirect(`/${locale}/app`);
+  redirect("/app");
 }
 
 export async function signupAction(_state: AuthActionState, formData: FormData): Promise<AuthActionState> {
-  const locale = getLocale(formData);
   const input = signupSchema.safeParse({
     email: formData.get("email"),
     password: formData.get("password"),
@@ -49,7 +41,7 @@ export async function signupAction(_state: AuthActionState, formData: FormData):
   });
 
   if (!input.success) {
-    return { error: getDictionary(locale).auth.invalidSignup };
+    return { error: getDictionary("en").auth.invalidSignup };
   }
 
   const supabase = await createSupabaseServerClient();
@@ -68,26 +60,24 @@ export async function signupAction(_state: AuthActionState, formData: FormData):
     return { error: error.message };
   }
 
-  redirect(`/${locale}/app`);
+  redirect("/app");
 }
 
-export async function logoutAction(formData: FormData) {
-  const locale = getLocale(formData);
+export async function logoutAction() {
   const supabase = await createSupabaseServerClient();
 
   await supabase.auth.signOut();
-  redirect(`/${locale}`);
+  redirect("/");
 }
 
 export async function updateProfileAction(_state: AuthActionState, formData: FormData): Promise<AuthActionState> {
-  const locale = getLocale(formData);
   const input = profileSchema.safeParse({
     username: formData.get("username"),
     displayName: formData.get("displayName"),
   });
 
   if (!input.success) {
-    return { error: getDictionary(locale).auth.invalidProfile };
+    return { error: getDictionary("en").auth.invalidProfile };
   }
 
   const supabase = await createSupabaseServerClient();
@@ -96,7 +86,7 @@ export async function updateProfileAction(_state: AuthActionState, formData: For
   } = await supabase.auth.getUser();
 
   if (!user) {
-    redirect(`/${locale}/login`);
+    redirect("/login");
   }
 
   const { error } = await supabase
@@ -112,8 +102,8 @@ export async function updateProfileAction(_state: AuthActionState, formData: For
     return { error: error.message };
   }
 
-  revalidatePath(`/${locale}/app`);
-  revalidatePath(`/${locale}/app/profile`);
+  revalidatePath("/app");
+  revalidatePath("/app/profile");
 
-  return { message: getDictionary(locale).auth.profileUpdated };
+  return { message: getDictionary("en").auth.profileUpdated };
 }
