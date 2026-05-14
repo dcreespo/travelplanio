@@ -1,0 +1,131 @@
+# Accounts, Data, and Sharing
+
+Travelplanio stores user profiles and itineraries in Supabase Postgres, with Supabase Auth for identity and RLS for access control.
+
+## User Capabilities
+
+- Users can sign up with email and password.
+- Users can log in and log out.
+- Users can set a username and display name during onboarding or profile creation.
+- Users can view their own saved itineraries.
+- Users can edit only itineraries they own.
+- Users can enable or disable public sharing for an itinerary.
+- Anyone can view an itinerary only when its public sharing toggle is enabled.
+- Public viewers cannot edit, reorder, delete, or add itinerary content.
+
+## Database Schema
+
+- `profiles`: user profile rows keyed by Supabase Auth user ID.
+- `itineraries`: top-level itinerary records with owner, destination, dates, locale, title, share state, and generation metadata.
+- `itinerary_days`: day records belonging to itineraries with date, day number, summary, and ordering metadata.
+- `activities`: itinerary entries belonging to days with type, title, description, timing, place data, coordinates, provider metadata, and sort order.
+- `ai_generations`: optional audit records for generation status, model, prompt version, validation errors, and itinerary linkage.
+
+## Recommended Tables
+
+```sql
+profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  username text unique not null,
+  display_name text not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+)
+
+itineraries (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references profiles(id) on delete cascade,
+  title text not null,
+  destination text not null,
+  start_date date,
+  end_date date,
+  locale text not null default 'en',
+  is_public boolean not null default false,
+  ai_model text,
+  prompt_version text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+)
+
+itinerary_days (
+  id uuid primary key default gen_random_uuid(),
+  itinerary_id uuid not null references itineraries(id) on delete cascade,
+  day_number integer not null,
+  date date,
+  title text,
+  summary text,
+  sort_order integer not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (itinerary_id, day_number)
+)
+
+activities (
+  id uuid primary key default gen_random_uuid(),
+  itinerary_id uuid not null references itineraries(id) on delete cascade,
+  day_id uuid not null references itinerary_days(id) on delete cascade,
+  activity_type text not null,
+  time_slot text not null,
+  title text not null,
+  description text,
+  notes text,
+  place_name text,
+  address text,
+  latitude double precision,
+  longitude double precision,
+  google_place_id text,
+  provider_payload jsonb,
+  estimated_duration_minutes integer,
+  sort_order integer not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+)
+
+ai_generations (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references profiles(id) on delete cascade,
+  itinerary_id uuid references itineraries(id) on delete set null,
+  status text not null,
+  model text not null,
+  prompt_version text not null,
+  destination text not null,
+  start_date date,
+  end_date date,
+  validation_error text,
+  created_at timestamptz not null default now()
+)
+```
+
+## RLS Policy Plan
+
+- Enable RLS on all public tables.
+- `profiles`: users can read and update their own profile; usernames needed for public display can be exposed only when required by shared itinerary pages.
+- `itineraries`: owners can select, insert, update, and delete their own itineraries.
+- `itineraries`: anyone can select rows where `is_public = true`.
+- `itinerary_days`: owners can manage days through the parent itinerary.
+- `itinerary_days`: anyone can select days for public itineraries.
+- `activities`: owners can manage activities through the parent itinerary.
+- `activities`: anyone can select activities for public itineraries.
+- `ai_generations`: users can insert and read only their own generation records.
+- No policy grants public insert, update, or delete permissions.
+- Server-side code never depends on client-supplied owner IDs for authorization.
+
+## Constraints
+
+- Public sharing uses the canonical itinerary page and an `is_public` toggle; no separate public token or alternate URL strategy is required for MVP.
+- Owner views can be editable; public views are read-only.
+- Sensitive API keys remain server-only.
+- Database writes validate ownership and structured data before persistence.
+
+## Related Specs
+
+- [Travelplanio Product Scope](./travelplanio-product-scope.md) - user-facing account and sharing requirements.
+- [Itinerary Planning](./itinerary-planning.md) - saved itinerary and activity behavior.
+- [Application Architecture](./application-architecture.md) - Supabase integration and route structure.
+
+## Source
+
+- Planned: `lib/supabase/`
+- Planned: `supabase/migrations/`
+- Planned: `app/[locale]/login/`
+- Planned: `app/[locale]/signup/`
