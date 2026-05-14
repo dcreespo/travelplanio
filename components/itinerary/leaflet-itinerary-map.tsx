@@ -35,7 +35,7 @@ function FitBounds({ points }: { points: MapPoint[] }) {
   return null;
 }
 
-export function LeafletItineraryMap({ points, fallbackReason }: { points: MapPoint[]; fallbackReason?: string }) {
+export function LeafletItineraryMap({ points, fallbackLabel, pinsLabel, fallbackReason }: { points: MapPoint[]; fallbackLabel: string; pinsLabel: string; fallbackReason?: string }) {
   return (
     <>
       <MapContainer className="absolute inset-0 z-0" center={points[0] ? [points[0].latitude, points[0].longitude] : [20, 0]} zoom={points[0] ? 13 : 2} scrollWheelZoom>
@@ -47,8 +47,8 @@ export function LeafletItineraryMap({ points, fallbackReason }: { points: MapPoi
           </Marker>
         ))}
       </MapContainer>
-      <div className="absolute left-4 top-4 z-10 rounded-xl border bg-background/90 px-3 py-2 text-xs text-muted-foreground shadow-lg">Leaflet fallback · {points.length} pins</div>
-      {fallbackReason ? <div className="absolute inset-x-4 top-16 z-10 rounded-xl border bg-background/90 p-3 text-xs text-muted-foreground shadow-lg">{fallbackReason}</div> : null}
+      <div className="absolute left-4 top-4 z-10 rounded-lg border bg-background/90 px-3 py-2 text-xs text-muted-foreground shadow-lg">{fallbackLabel} - {points.length} {pinsLabel}</div>
+      {fallbackReason ? <div className="absolute inset-x-4 top-16 z-10 rounded-lg border bg-background/90 p-3 text-xs text-muted-foreground shadow-lg">{fallbackReason}</div> : null}
     </>
   );
 }

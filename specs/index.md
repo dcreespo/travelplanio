@@ -22,15 +22,15 @@ AI itinerary generation, structured JSON, destination planning, dates, one-day d
 
 ## [Accounts, Data, and Sharing](./accounts-data-sharing.md)
 
-Supabase Auth, email password login, profiles, usernames, display names, itineraries, itinerary days, activities, RLS policies, public share toggle, read-only shared itineraries, owner-only editing.
+Supabase Auth, email password login, profiles, profile page, usernames, display names, itineraries, itinerary days, activities, RLS policies, public share toggle, read-only shared itineraries, owner-only editing.
 
-**Source**: planned `lib/supabase/`, `supabase/migrations/`, `app/[locale]/login/`, `app/[locale]/signup/`
+**Source**: planned `lib/supabase/`, `supabase/migrations/`, `app/[locale]/login/`, `app/[locale]/signup/`, `app/[locale]/app/profile/`
 
 ---
 
 ## [Application Architecture](./application-architecture.md)
 
-Next.js App Router TypeScript, pnpm, Tailwind, shadcn/ui, server actions, route handlers, Vercel AI SDK, Vercel AI Gateway, Gemini 3.1 Flash Lite, environment variables, routes, components, security constraints, MapLibre, MapTiler, NEXT_PUBLIC_MAPTILER_KEY, NEXT_PUBLIC_MAP_STYLE_URL, next-themes.
+Next.js App Router TypeScript, pnpm, Tailwind, shadcn/ui, server actions, route handlers, Vercel AI SDK, Vercel AI Gateway, Gemini 3.1 Flash Lite, environment variables, routes, shared navigation, app header, public header, mobile hamburger menu, landing footer, favicon, landing route preview, profile route, components, security constraints, MapLibre, MapTiler, NEXT_PUBLIC_MAPTILER_KEY, NEXT_PUBLIC_MAP_STYLE_URL, next-themes.
 
 **Source**: `app/`, `components/`, `lib/`, `proxy.ts`, `supabase/`
 

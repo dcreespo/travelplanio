@@ -8,10 +8,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { MapPoint } from "@/components/itinerary/map-types";
 import type { ItineraryViewModel } from "@/components/itinerary/types";
+import type { Locale } from "@/lib/i18n/config";
+import { getDictionary } from "@/lib/i18n/dictionaries";
 import { resolveMapTilerStyleUrl } from "@/lib/maps/maptiler-styles";
 
 type ItineraryMapProps = {
   itinerary: ItineraryViewModel;
+  locale: Locale;
 };
 
 const routeSourceId = "travelplanio-route";
@@ -23,7 +26,7 @@ const zeroSizeNotice = "Map container has zero size. Check the active layout or 
 
 const LeafletItineraryMap = dynamic(() => import("@/components/itinerary/leaflet-itinerary-map").then((module) => module.LeafletItineraryMap), {
   ssr: false,
-  loading: () => <div className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">Loading map fallback...</div>,
+  loading: () => <div className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">...</div>,
 });
 
 function buildRouteGeoJson(points: MapPoint[]) {
@@ -156,7 +159,7 @@ function createMapLibreMarkerElement(point: MapPoint) {
   element.style.height = "2.25rem";
   element.style.alignItems = "center";
   element.style.justifyContent = "center";
-  element.style.borderRadius = "9999px";
+  element.style.borderRadius = "0.5rem";
   element.style.border = "2px solid white";
   element.style.background = "linear-gradient(135deg, #0f172a, #0369a1)";
   element.style.color = "white";
@@ -173,31 +176,30 @@ function hasWebGLSupport() {
   return Boolean(canvas.getContext("webgl2") ?? canvas.getContext("webgl") ?? canvas.getContext("experimental-webgl"));
 }
 
-function MapLoadingOverlay() {
+type ItineraryCopy = ReturnType<typeof getDictionary>["itinerary"];
+
+function MapLoadingOverlay({ copy }: { copy: ItineraryCopy }) {
   return (
     <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden bg-background">
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_20%_20%,rgba(14,165,233,0.22),transparent_18rem),radial-gradient(circle_at_80%_30%,rgba(99,102,241,0.18),transparent_20rem),linear-gradient(135deg,rgba(15,23,42,0.08),transparent)] dark:bg-[radial-gradient(circle_at_20%_20%,rgba(14,165,233,0.16),transparent_18rem),radial-gradient(circle_at_80%_30%,rgba(99,102,241,0.14),transparent_20rem),linear-gradient(135deg,rgba(15,23,42,0.92),rgba(2,6,23,0.98))]" />
-      <div className="absolute inset-0 opacity-35 [background-image:linear-gradient(rgba(148,163,184,0.24)_1px,transparent_1px),linear-gradient(90deg,rgba(148,163,184,0.24)_1px,transparent_1px)] [background-size:72px_72px] dark:opacity-20" />
-      <div className="absolute left-[12%] top-[18%] h-28 w-44 rounded-full border border-foreground/10 bg-card/40 blur-[1px]" />
-      <div className="absolute right-[10%] top-[38%] h-36 w-52 rounded-full border border-foreground/10 bg-card/35 blur-[1px]" />
-      <div className="absolute bottom-[18%] left-[28%] h-24 w-56 rounded-full border border-foreground/10 bg-card/30 blur-[1px]" />
-      <div className="absolute left-[18%] top-[32%] h-2 w-[58%] rotate-[-8deg] rounded-full bg-primary/20 shadow-[0_0_40px_rgba(14,165,233,0.24)]" />
-      <div className="absolute left-[26%] top-[48%] h-2 w-[44%] rotate-[16deg] rounded-full bg-primary/15" />
-      <div className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-4 rounded-2xl border bg-background/82 px-6 py-5 text-center shadow-2xl backdrop-blur-md">
-        <div className="relative size-12 rounded-full border border-primary/25 bg-primary/10">
-          <div className="absolute inset-2 animate-ping rounded-full bg-primary/20" />
-          <div className="absolute inset-3 rounded-full bg-primary shadow-[0_0_28px_rgba(14,165,233,0.55)]" />
+      <div className="absolute inset-0 bg-[linear-gradient(135deg,rgba(20,184,166,0.16),transparent_34%),linear-gradient(45deg,rgba(14,165,233,0.18),transparent_40%),linear-gradient(180deg,var(--muted),var(--background))]" />
+      <div className="absolute inset-0 opacity-35 [background-image:linear-gradient(var(--border)_1px,transparent_1px),linear-gradient(90deg,var(--border)_1px,transparent_1px)] [background-size:64px_64px] dark:opacity-20" />
+      <div className="absolute left-[16%] top-[34%] h-2 w-[58%] rotate-[-8deg] rounded-md bg-primary/25 shadow-[0_0_40px_rgba(14,165,233,0.18)]" />
+      <div className="absolute left-[28%] top-[52%] h-2 w-[42%] rotate-[16deg] rounded-md bg-accent/35" />
+      <div className="absolute left-1/2 top-1/2 flex -translate-x-1/2 -translate-y-1/2 flex-col items-center gap-4 rounded-lg border bg-background/85 px-6 py-5 text-center shadow-2xl backdrop-blur-md">
+        <div className="relative size-12 rounded-md border border-primary/25 bg-primary/10">
+          <div className="absolute inset-2 animate-ping rounded-md bg-primary/20" />
+          <div className="absolute inset-3 rounded-md bg-primary shadow-[0_0_28px_rgba(14,165,233,0.45)]" />
         </div>
         <div>
-          <p className="text-sm font-medium">Preparing your map</p>
-          <p className="mt-1 text-xs text-muted-foreground">Loading places, route, and map details...</p>
+          <p className="text-sm font-medium">{copy.mapLoading}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{copy.mapLoadingBody}</p>
         </div>
       </div>
     </div>
   );
 }
 
-function MapLibreItineraryMap({ points, styleUrl }: { points: MapPoint[]; styleUrl: string | null }) {
+function MapLibreItineraryMap({ points, styleUrl, copy }: { points: MapPoint[]; styleUrl: string | null; copy: ItineraryCopy }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
@@ -405,17 +407,18 @@ function MapLibreItineraryMap({ points, styleUrl }: { points: MapPoint[]; styleU
   return (
     <>
       <div ref={containerRef} className="absolute inset-0 h-full w-full bg-slate-950" />
-      {!isMapLoaded ? <MapLoadingOverlay /> : null}
-      {notice ? <div className="absolute inset-x-4 top-4 z-10 rounded-xl border bg-background/90 p-3 text-xs text-muted-foreground shadow-lg">{notice}</div> : null}
+      {!isMapLoaded ? <MapLoadingOverlay copy={copy} /> : null}
+      {notice ? <div className="absolute inset-x-4 top-4 z-10 rounded-lg border bg-background/90 p-3 text-xs text-muted-foreground shadow-lg">{notice}</div> : null}
     </>
   );
 }
 
-export function ItineraryMap({ itinerary }: ItineraryMapProps) {
+export function ItineraryMap({ itinerary, locale }: ItineraryMapProps) {
   const configuredProvider = process.env.NEXT_PUBLIC_MAP_PROVIDER?.trim().toLowerCase();
   const { resolvedTheme } = useTheme();
   const mapTheme = resolvedTheme === "light" ? "light" : "dark";
   const styleUrl = resolveMapTilerStyleUrl(mapTheme);
+  const copy = getDictionary(locale).itinerary;
   const points = useMemo(
     () => {
       const mappableActivities = [...itinerary.days]
@@ -431,18 +434,18 @@ export function ItineraryMap({ itinerary }: ItineraryMapProps) {
         id: activity.id,
         label: String(index + 1),
         title: activity.title,
-        popupTitle: `Day ${day.day_number} · Stop ${stopIndex + 1}\n${activity.title}`,
+        popupTitle: `${copy.day} ${day.day_number} - ${copy.stop} ${stopIndex + 1}\n${activity.title}`,
         longitude: activity.longitude as number,
         latitude: activity.latitude as number,
       }));
     },
-    [itinerary.days],
+    [copy.day, copy.stop, itinerary.days],
   );
 
   return (
-    <div className="relative h-[520px] min-h-[520px] overflow-hidden rounded-2xl border bg-muted lg:sticky lg:top-6 lg:h-[calc(100vh-3rem)]">
-      {configuredProvider === "leaflet" ? <LeafletItineraryMap points={points} fallbackReason="Map provider is configured as Leaflet." /> : <MapLibreItineraryMap points={points} styleUrl={styleUrl} />}
-      {!points.length ? <div className="absolute inset-x-4 bottom-4 rounded-xl border bg-background/90 p-4 text-sm text-muted-foreground shadow-lg">No coordinates are available yet. Places still render in the itinerary list.</div> : null}
+    <div className="relative h-[520px] min-h-[520px] overflow-hidden rounded-lg border bg-muted lg:sticky lg:top-24 lg:h-[calc(100vh-7rem)]">
+      {configuredProvider === "leaflet" ? <LeafletItineraryMap points={points} fallbackLabel={copy.leafletFallback} pinsLabel={copy.pins} fallbackReason={copy.mapProviderLeaflet} /> : <MapLibreItineraryMap points={points} styleUrl={styleUrl} copy={copy} />}
+      {!points.length ? <div className="absolute inset-x-4 bottom-4 rounded-lg border bg-background/90 p-4 text-sm text-muted-foreground shadow-lg">{copy.noCoordinates}</div> : null}
     </div>
   );
 }

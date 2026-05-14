@@ -34,17 +34,25 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - `/[locale]/login`: login page.
 - `/[locale]/signup`: sign-up page with username and display name collection.
 - `/[locale]/app`: authenticated dashboard with saved itineraries and new generation entry point.
+- `/[locale]/app/profile`: authenticated profile page for viewing and updating username and display name.
 - `/[locale]/app/new`: itinerary generation form.
 - `/[locale]/app/itineraries/[id]`: editable owner itinerary view.
 - `/[locale]/itineraries/[id]`: public read-only itinerary view when sharing is enabled.
+- `/favicon.svg`: static favicon asset used by root metadata and excluded from the locale proxy.
 - `/sitemap.xml`: sitemap output.
 - `/robots.txt`: robots policy output.
 
 ## Main Components
 
 - `LandingHero`: product positioning, value proposition, and primary CTA.
+- `LandingRoutePreview`: concrete itinerary preview with ordered stops and a visual map panel.
+- `PublicHeader`: shared public navigation with landing anchors, signed-out auth links, signed-in app entry, locale switching, and theme switching.
+- `AppHeader`: shared authenticated navigation for dashboard, new itinerary, theme, locale, and logout.
+- `MobileMenu`: full-screen hamburger navigation for public and authenticated mobile headers.
+- `SiteFooter`: landing footer with centered brand copy and copyright.
 - `LocaleSwitcher`: visible language switcher for English and Spanish.
 - `ThemeSwitcher`: dark/light mode control with dark default.
+- Root layout loads Geist Sans and Geist Mono through `next/font/google`.
 - `AuthForm`: shared sign-up and login form patterns.
 - `ItineraryGenerationForm`: destination and optional date input.
 - `ItineraryLayout`: responsive desktop split view and mobile tab switcher.

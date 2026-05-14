@@ -2,10 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { AuthForm } from "@/components/auth/auth-form";
+import { PublicHeader } from "@/components/navigation/public-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { signupAction } from "@/lib/auth/actions";
 import { isLocale } from "@/lib/i18n/config";
+import { getDictionary } from "@/lib/i18n/dictionaries";
 
 type SignupPageProps = {
   params: Promise<{ locale: string }>;
@@ -19,21 +21,38 @@ export default async function SignupPage({ params }: SignupPageProps) {
   if (!isLocale(locale)) {
     notFound();
   }
+  const dictionary = getDictionary(locale);
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-5 py-16">
-      <Card className="w-full max-w-md">
-        <CardHeader>
-          <CardTitle>Create your Travelplanio account</CardTitle>
-          <CardDescription>Use email and password, plus a public username and display name for your profile.</CardDescription>
-        </CardHeader>
-        <CardContent className="grid gap-4">
-          <AuthForm action={signupAction} locale={locale} mode="signup" />
-          <Button asChild variant="link" className="justify-start px-0">
-            <Link href={`/${locale}/login`}>Already have an account? Sign in</Link>
-          </Button>
-        </CardContent>
-      </Card>
-    </main>
+    <div className="min-h-screen bg-background">
+      <PublicHeader locale={locale} pathSuffix="/signup" />
+      <main className="px-4 py-10 sm:px-6 lg:px-8">
+        <div className="mx-auto grid w-full max-w-5xl gap-6 lg:grid-cols-[0.9fr_1.1fr] lg:items-stretch">
+          <section className="rounded-lg border bg-card p-6 shadow-sm">
+            <p className="text-sm font-medium text-primary">{dictionary.auth.createWorkspace}</p>
+            <h1 className="mt-3 text-3xl font-semibold tracking-tight">{dictionary.auth.signupTitle}</h1>
+            <p className="mt-3 text-muted-foreground">{dictionary.auth.signupBody}</p>
+            <div className="mt-8 grid gap-3 text-sm text-muted-foreground">
+              {dictionary.auth.signupPoints.map((point) => (
+                <div key={point} className="rounded-md border bg-background/70 p-3">{point}</div>
+              ))}
+            </div>
+          </section>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>{dictionary.auth.createAccountTitle}</CardTitle>
+              <CardDescription>{dictionary.auth.createAccountBody}</CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4">
+              <AuthForm action={signupAction} locale={locale} mode="signup" />
+              <Button asChild variant="outline">
+                <Link href={`/${locale}/login`}>{dictionary.auth.signInInstead}</Link>
+              </Button>
+            </CardContent>
+          </Card>
+        </div>
+      </main>
+    </div>
   );
 }

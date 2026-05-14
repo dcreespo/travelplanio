@@ -7,6 +7,7 @@ Travelplanio stores user profiles and itineraries in Supabase Postgres, with Sup
 - Users can sign up with email and password.
 - Users can log in and log out.
 - Users can set a username and display name during onboarding or profile creation.
+- Users can open an authenticated profile page to view and update username and display name.
 - Users can view their own saved itineraries.
 - Users can edit only itineraries they own.
 - Users can enable or disable public sharing for an itinerary.
@@ -129,3 +130,4 @@ ai_generations (
 - Planned: `supabase/migrations/`
 - Planned: `app/[locale]/login/`
 - Planned: `app/[locale]/signup/`
+- Planned: `app/[locale]/app/profile/`

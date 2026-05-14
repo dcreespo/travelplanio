@@ -1,13 +1,16 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 
-import { loginSchema, signupSchema } from "@/lib/auth/schemas";
+import { loginSchema, profileSchema, signupSchema } from "@/lib/auth/schemas";
 import { isLocale, type Locale } from "@/lib/i18n/config";
+import { getDictionary } from "@/lib/i18n/dictionaries";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export type AuthActionState = {
   error?: string;
+  message?: string;
 };
 
 function getLocale(formData: FormData): Locale {
@@ -23,7 +26,7 @@ export async function loginAction(_state: AuthActionState, formData: FormData): 
   });
 
   if (!input.success) {
-    return { error: "Enter a valid email and password." };
+    return { error: getDictionary(locale).auth.invalidLogin };
   }
 
   const supabase = await createSupabaseServerClient();
@@ -46,7 +49,7 @@ export async function signupAction(_state: AuthActionState, formData: FormData):
   });
 
   if (!input.success) {
-    return { error: input.error.issues[0]?.message ?? "Check the signup form and try again." };
+    return { error: getDictionary(locale).auth.invalidSignup };
   }
 
   const supabase = await createSupabaseServerClient();
@@ -74,4 +77,43 @@ export async function logoutAction(formData: FormData) {
 
   await supabase.auth.signOut();
   redirect(`/${locale}`);
+}
+
+export async function updateProfileAction(_state: AuthActionState, formData: FormData): Promise<AuthActionState> {
+  const locale = getLocale(formData);
+  const input = profileSchema.safeParse({
+    username: formData.get("username"),
+    displayName: formData.get("displayName"),
+  });
+
+  if (!input.success) {
+    return { error: getDictionary(locale).auth.invalidProfile };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect(`/${locale}/login`);
+  }
+
+  const { error } = await supabase
+    .from("profiles")
+    .update({
+      username: input.data.username,
+      display_name: input.data.displayName,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", user.id);
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  revalidatePath(`/${locale}/app`);
+  revalidatePath(`/${locale}/app/profile`);
+
+  return { message: getDictionary(locale).auth.profileUpdated };
 }

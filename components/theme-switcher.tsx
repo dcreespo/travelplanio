@@ -5,13 +5,17 @@ import { useTheme } from "next-themes";
 
 import { Button } from "@/components/ui/button";
 
-export function ThemeSwitcher() {
+type ThemeSwitcherProps = {
+  label?: string;
+};
+
+export function ThemeSwitcher({ label = "Toggle theme" }: ThemeSwitcherProps) {
   const { resolvedTheme, setTheme } = useTheme();
   const isDark = resolvedTheme !== "light";
 
   return (
     <Button
-      aria-label="Toggle theme"
+      aria-label={label}
       size="icon"
       variant="ghost"
       onClick={() => setTheme(isDark ? "light" : "dark")}

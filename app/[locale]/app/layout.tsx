@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import { AppHeader } from "@/components/navigation/app-header";
 import { isLocale } from "@/lib/i18n/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -22,5 +23,12 @@ export default async function AppLayout({ children, params }: AppLayoutProps) {
     redirect(`/${safeLocale}/login`);
   }
 
-  return <>{children}</>;
+  const { data: profile } = await supabase.from("profiles").select("username, display_name").eq("id", user.id).single();
+
+  return (
+    <div className="min-h-screen bg-background">
+      <AppHeader locale={safeLocale} profile={profile} />
+      {children}
+    </div>
+  );
 }

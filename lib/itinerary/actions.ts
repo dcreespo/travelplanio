@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { buildItineraryPrompt, itineraryPromptVersion } from "@/lib/ai/itinerary-prompt";
 import { getRequiredEnv } from "@/lib/env";
 import { isLocale, type Locale } from "@/lib/i18n/config";
+import { getDictionary } from "@/lib/i18n/dictionaries";
 import { addDays, getItineraryDayCount } from "@/lib/itinerary/dates";
 import { generatedItinerarySchema, itineraryGenerationInputSchema, type PersistedItinerary } from "@/lib/itinerary/schema";
 import { enrichItineraryPlaces } from "@/lib/places/google";
@@ -76,7 +77,7 @@ export async function generateItineraryAction(_state: GenerateItineraryState, fo
   });
 
   if (!input.success) {
-    return { error: input.error.issues[0]?.message ?? "Check the form and try again." };
+    return { error: getDictionary(locale).itinerary.invalidGeneration };
   }
 
   const supabase = await createSupabaseServerClient();

@@ -33,7 +33,8 @@ function revalidateItinerary(locale: Locale, itineraryId: string) {
 export async function updateShareAction(formData: FormData) {
   const locale = getLocale(formData);
   const itineraryId = getRequiredString(formData, "itineraryId");
-  const isPublic = formData.get("isPublic") === "on";
+  const visibility = String(formData.get("visibility") ?? "");
+  const isPublic = visibility ? visibility === "public" : formData.get("isPublic") === "on";
   const supabase = await createSupabaseServerClient();
 
   await supabase.from("itineraries").update({ is_public: isPublic }).eq("id", itineraryId);

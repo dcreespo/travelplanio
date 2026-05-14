@@ -14,5 +14,9 @@ export default async function LocaleLayout({ children, params }: LocaleLayoutPro
     notFound();
   }
 
-  return <div data-locale={locale satisfies Locale}>{children}</div>;
+  return (
+    <div lang={locale} data-locale={locale satisfies Locale}>
+      {children}
+    </div>
+  );
 }
