@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useOptimistic, useState } from "react";
 import {
   Calendar,
   Check,
@@ -29,7 +29,7 @@ import { ItineraryMap } from "@/components/itinerary/itinerary-map";
 import type { ItineraryActivity, ItineraryViewModel } from "@/components/itinerary/types";
 import { defaultTravelImageSrc } from "@/components/travel/default-travel-image";
 import { Button } from "@/components/ui/button";
-import { updateShareAction } from "@/lib/itinerary/mutations";
+import { deleteItineraryAction, toggleItineraryFavoriteAction, updateShareAction } from "@/lib/itinerary/mutations";
 
 type StopType = "morning" | "lunch" | "afternoon" | "dinner";
 
@@ -65,8 +65,10 @@ function formatMetaDates(itinerary: ItineraryViewModel) {
 export function V0ItineraryShell({ itinerary, readonly = false }: { itinerary: ItineraryViewModel; readonly?: boolean }) {
   const [activeDay, setActiveDay] = useState(0);
   const [activeStop, setActiveStop] = useState<number | null>(null);
-  const [isFavorite, setIsFavorite] = useState(true);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [optimisticFavorite, setOptimisticFavorite] = useOptimistic(itinerary.is_favorite, (_current, next: boolean) => next);
+  const [optimisticDeleting, setOptimisticDeleting] = useOptimistic(false, (_current, next: boolean) => next);
 
   const sortedDays = [...itinerary.days].sort((a, b) => a.sort_order - b.sort_order || a.day_number - b.day_number);
   const currentDay = sortedDays[activeDay] ?? sortedDays[0];
@@ -109,15 +111,26 @@ export function V0ItineraryShell({ itinerary, readonly = false }: { itinerary: I
           </div>
 
           <div className="flex items-center gap-1 sm:gap-2">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => setIsFavorite(!isFavorite)}
-              className={`transition-colors ${isFavorite ? "text-red-500 hover:text-red-600" : "text-muted-foreground hover:text-foreground"}`}
-            >
-              <Heart className={`h-4 w-4 ${isFavorite ? "fill-current" : ""}`} />
-              <span className="ml-1.5 hidden sm:inline">Favorite</span>
-            </Button>
+            {!readonly ? (
+              <form
+                action={async (formData) => {
+                  setOptimisticFavorite(!optimisticFavorite);
+                  await toggleItineraryFavoriteAction(formData);
+                }}
+              >
+                <input type="hidden" name="itineraryId" value={itinerary.id} />
+                <input type="hidden" name="isFavorite" value={String(!optimisticFavorite)} />
+                <Button
+                  type="submit"
+                  variant="ghost"
+                  size="sm"
+                  className={`transition-colors ${optimisticFavorite ? "text-red-500 hover:text-red-600" : "text-muted-foreground hover:text-foreground"}`}
+                >
+                  <Heart className={`h-4 w-4 ${optimisticFavorite ? "fill-current" : ""}`} />
+                  <span className="ml-1.5 hidden sm:inline">Favorite</span>
+                </Button>
+              </form>
+            ) : null}
 
             <details className="group relative">
               <summary className="flex cursor-pointer list-none items-center rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground [&::-webkit-details-marker]:hidden">
@@ -172,10 +185,30 @@ export function V0ItineraryShell({ itinerary, readonly = false }: { itinerary: I
                     Invite collaborators
                   </button>
                   <div className="h-px bg-border" />
-                  <button type="button" className="flex w-full cursor-pointer items-center rounded-md px-3 py-2 text-sm text-red-500 transition-colors hover:bg-red-500/10">
-                    <Trash2 className="mr-2 h-4 w-4" />
-                    Delete trip
-                  </button>
+                  {confirmDelete ? (
+                    <form
+                      action={async (formData) => {
+                        setOptimisticDeleting(true);
+                        await deleteItineraryAction(formData);
+                      }}
+                    >
+                      <input type="hidden" name="itineraryId" value={itinerary.id} />
+                      <input type="hidden" name="redirectTo" value="/app" />
+                      <button
+                        type="submit"
+                        className="flex w-full cursor-pointer items-center rounded-md px-3 py-2 text-sm text-red-500 transition-colors hover:bg-red-500/10 disabled:cursor-wait disabled:opacity-70"
+                        disabled={optimisticDeleting}
+                      >
+                        <Trash2 className="mr-2 h-4 w-4" />
+                        {optimisticDeleting ? "Deleting..." : "Confirm delete"}
+                      </button>
+                    </form>
+                  ) : (
+                    <button type="button" onClick={() => setConfirmDelete(true)} className="flex w-full cursor-pointer items-center rounded-md px-3 py-2 text-sm text-red-500 transition-colors hover:bg-red-500/10">
+                      <Trash2 className="mr-2 h-4 w-4" />
+                      Delete trip
+                    </button>
+                  )}
                 </div>
               </details>
             ) : null}

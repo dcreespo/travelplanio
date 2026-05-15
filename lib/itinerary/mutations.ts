@@ -34,6 +34,44 @@ export async function updateShareAction(formData: FormData) {
   revalidateItinerary(itineraryId);
 }
 
+export async function toggleItineraryFavoriteAction(formData: FormData) {
+  const itineraryId = getRequiredString(formData, "itineraryId");
+  const isFavorite = String(formData.get("isFavorite") ?? "") === "true";
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  await supabase.from("itineraries").update({ is_favorite: isFavorite }).eq("id", itineraryId).eq("owner_id", user.id);
+  revalidateItinerary(itineraryId);
+}
+
+export async function deleteItineraryAction(formData: FormData) {
+  const itineraryId = getRequiredString(formData, "itineraryId");
+  const redirectTo = String(formData.get("redirectTo") ?? "").trim();
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  await supabase.from("itineraries").delete().eq("id", itineraryId).eq("owner_id", user.id);
+  revalidatePath("/app");
+  revalidatePath(`/app/itineraries/${itineraryId}`);
+  revalidatePath(`/itineraries/${itineraryId}`);
+
+  if (redirectTo === "/app") {
+    redirect("/app");
+  }
+}
+
 export async function updateActivityAction(formData: FormData) {
   const itineraryId = getRequiredString(formData, "itineraryId");
   const activityId = getRequiredString(formData, "activityId");

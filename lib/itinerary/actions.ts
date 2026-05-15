@@ -8,8 +8,8 @@ import { buildItineraryPrompt, itineraryPromptVersion } from "@/lib/ai/itinerary
 import { getRequiredEnv } from "@/lib/env";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 import { addDays, getItineraryDayCount } from "@/lib/itinerary/dates";
-import { generatedItinerarySchema, itineraryGenerationInputSchema, type PersistedItinerary } from "@/lib/itinerary/schema";
-import { enrichItineraryPlaces } from "@/lib/places/google";
+import { generatedItinerarySchema, itineraryGenerationInputSchema, type ItineraryGenerationInput, type PersistedItinerary } from "@/lib/itinerary/schema";
+import { enrichItineraryPlaces, getGooglePlaceDestination } from "@/lib/places/google";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export type GenerateItineraryState = {
@@ -61,42 +61,29 @@ async function createGenerationRecord(userId: string, destination: string, start
   return data.id as string;
 }
 
-export async function generateItineraryAction(_state: GenerateItineraryState, formData: FormData): Promise<GenerateItineraryState> {
-  const input = itineraryGenerationInputSchema.safeParse({
-    destination: formData.get("destination"),
-    startDate: formData.get("startDate"),
-    endDate: formData.get("endDate"),
-    locale: "en",
-  });
-
-  if (!input.success) {
-    return { error: getDictionary("en").itinerary.invalidGeneration };
-  }
-
+export async function createItineraryForUser(userId: string, input: ItineraryGenerationInput) {
   const supabase = await createSupabaseServerClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const validatedDestination = await getGooglePlaceDestination(input.destinationPlaceId, "en");
 
-  if (!user) {
-    redirect("/login");
+  if (!validatedDestination) {
+    throw new Error("Select a destination from the suggestions before generating an itinerary.");
   }
 
-  const startDate = cleanOptionalDate(input.data.startDate);
-  const endDate = cleanOptionalDate(input.data.endDate);
+  const destination = validatedDestination.description;
+  const startDate = cleanOptionalDate(input.startDate);
+  const endDate = cleanOptionalDate(input.endDate);
   const dayCount = getItineraryDayCount(startDate, endDate);
   const model = process.env.AI_GATEWAY_MODEL ?? "google/gemini-3.1-flash-lite";
   let generationId: string | undefined;
-  let createdItineraryId: string | undefined;
 
   try {
-    generationId = await createGenerationRecord(user.id, input.data.destination, startDate, endDate, model);
+    generationId = await createGenerationRecord(userId, destination, startDate, endDate, model);
     getRequiredEnv("AI_GATEWAY_API_KEY");
 
     const result = await generateObject({
       model: gateway(model),
       schema: generatedItinerarySchema,
-      prompt: buildItineraryPrompt({ ...input.data, startDate, endDate, dayCount }),
+      prompt: buildItineraryPrompt({ ...input, destination, startDate, endDate, dayCount }),
     });
 
     if (result.object.days.length !== dayCount) {
@@ -109,9 +96,9 @@ export async function generateItineraryAction(_state: GenerateItineraryState, fo
     const { data: itinerary, error: itineraryError } = await supabase
       .from("itineraries")
       .insert({
-        owner_id: user.id,
+        owner_id: userId,
         title: enriched.title,
-        destination: enriched.destination,
+        destination: destination,
         start_date: startDate ?? null,
         end_date: endDate ?? null,
         locale: "en",
@@ -172,12 +159,45 @@ export async function generateItineraryAction(_state: GenerateItineraryState, fo
     }
 
     await supabase.from("ai_generations").update({ status: "succeeded", itinerary_id: itineraryId }).eq("id", generationId);
-    createdItineraryId = itineraryId;
+
+    return itineraryId;
   } catch (error) {
     const message = error instanceof Error ? error.message : "The itinerary could not be generated.";
     if (generationId) {
       await supabase.from("ai_generations").update({ status: "failed", validation_error: message }).eq("id", generationId);
     }
+    throw new Error(message);
+  }
+}
+
+export async function generateItineraryAction(_state: GenerateItineraryState, formData: FormData): Promise<GenerateItineraryState> {
+  const input = itineraryGenerationInputSchema.safeParse({
+    destination: formData.get("destination"),
+    destinationPlaceId: formData.get("destinationPlaceId"),
+    startDate: formData.get("startDate"),
+    endDate: formData.get("endDate"),
+    locale: "en",
+  });
+
+  if (!input.success) {
+    return { error: getDictionary("en").itinerary.invalidGeneration };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  let createdItineraryId: string | undefined;
+
+  try {
+    createdItineraryId = await createItineraryForUser(user.id, input.data);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "The itinerary could not be generated.";
     return { error: message };
   }
 

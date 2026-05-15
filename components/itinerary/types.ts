@@ -32,6 +32,7 @@ export type ItineraryViewModel = {
   start_date: string | null;
   end_date: string | null;
   is_public: boolean;
+  is_favorite: boolean;
   days: ItineraryDay[];
 };
 

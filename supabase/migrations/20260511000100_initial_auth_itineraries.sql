@@ -19,6 +19,7 @@ create table if not exists public.itineraries (
   end_date date,
   locale text not null default 'en',
   is_public boolean not null default false,
+  is_favorite boolean not null default false,
   ai_model text,
   prompt_version text,
   created_at timestamptz not null default now(),
@@ -87,6 +88,7 @@ create table if not exists public.ai_generations (
 
 create index if not exists itineraries_owner_id_idx on public.itineraries(owner_id);
 create index if not exists itineraries_public_idx on public.itineraries(id) where is_public = true;
+create index if not exists itineraries_owner_favorite_idx on public.itineraries(owner_id, is_favorite);
 create index if not exists itinerary_days_itinerary_id_sort_order_idx on public.itinerary_days(itinerary_id, sort_order);
 create index if not exists activities_itinerary_id_idx on public.activities(itinerary_id);
 create index if not exists activities_day_id_sort_order_idx on public.activities(day_id, sort_order);

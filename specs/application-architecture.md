@@ -15,7 +15,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Use Vercel AI SDK with Vercel AI Gateway for AI calls.
 - Use Gemini 3.1 Flash Lite as the configured Gateway model.
 - Use server-side route handlers or server actions for AI generation and database writes.
-- Use Google Places from server-side code for place search and enrichment.
+- Use Google Places from server-side code for destination autocomplete, selected-place validation, place search, and enrichment.
 - Use MapLibre GL JS client-side for interactive map rendering.
 - Use MapTiler styles for the MapLibre base map, with a single fixed style that fits the v0 UI.
 
@@ -32,12 +32,14 @@ Travelplanio is a production-oriented Next.js App Router application with server
 ## Main Routes and Pages
 
 - `/`: SEO landing page with v0 conversion copy and sign-up calls to action.
-- `/login`: login page.
-- `/signup`: sign-up page with username and display name collection.
+- `/new`: public itinerary creation form for signed-out visitors; signed-in users redirect to `/app/new`.
+- `/login`: plain fallback login dialog for protected redirects and direct visits.
+- `/signup`: plain fallback sign-up dialog with username and display name collection for protected redirects and direct visits.
 - `/app`: authenticated dashboard with saved itineraries and new generation entry point.
 - `/app/profile`: authenticated profile page for viewing and updating username and display name.
 - `/app/new`: itinerary generation form.
 - `/app/itineraries/[id]`: editable owner itinerary view using the v0 trip layout and existing map implementation.
+- `/api/places/autocomplete`: server-side Google Places autocomplete proxy for destination suggestions.
 - `/itineraries/[id]`: public read-only itinerary view when sharing is enabled.
 - `/favicon.svg`: static favicon asset used by root metadata and excluded from the locale proxy.
 - `/sitemap.xml`: sitemap output.
@@ -54,6 +56,9 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Root layout loads Geist Sans and Geist Mono through `next/font/google`.
 - `AuthForm`: shared sign-up and login form patterns.
 - `ItineraryGenerationForm`: destination and optional date input.
+- `DestinationAutocomplete`: shared destination input with debounced server-side Google Places suggestions and required selected-place state.
+- `DatePickerField`: shared custom date picker for optional start and end dates, using hidden ISO date fields for server actions.
+- `GenerationOverlay`: full-screen authenticated itinerary-generation loading experience.
 - `ItineraryLayout`: responsive desktop split view and mobile tab switcher.
 - `DayPanel`: day grouping and summary display.
 - `ActivityCard`: editable card for activity or meal stop details.
@@ -66,8 +71,13 @@ Travelplanio is a production-oriented Next.js App Router application with server
 
 ## AI Generation Flow
 
+- Signed-out visitors can enter destination and optional date range on `/new`.
+- Destination entry on public and authenticated create flows fetches debounced Google Places suggestions through the server-side autocomplete route.
+- The selected Google Places place ID is submitted with generation requests and validated server-side before AI generation starts.
+- Signed-out visitors who submit generation are prompted with the auth modal, and pending destination/date data is submitted with sign-up or sign-in.
 - Authenticated user submits destination and optional date range.
 - Server validates request and determines itinerary day count.
+- Server resolves the selected destination through Google Places details and uses that verified destination label for the AI prompt and saved itinerary.
 - Server calls Vercel AI SDK through Vercel AI Gateway using the configured Gemini model.
 - AI is instructed to return only JSON matching the itinerary schema.
 - Server validates the response with Zod.

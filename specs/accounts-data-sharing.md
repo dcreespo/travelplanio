@@ -6,9 +6,16 @@ Travelplanio stores user profiles and itineraries in Supabase Postgres, with Sup
 
 - Users can sign up with email and password.
 - Users can log in and log out.
+- Signed-out visitors can fill out the public itinerary creation form before authenticating.
+- Signed-out visitors must sign up or sign in before itinerary generation writes data.
+- Pending public creation form data is carried through the auth modal so generation can resume after successful authentication.
 - Users can set a username and display name during onboarding or profile creation.
 - Users can open an authenticated profile page to view and update username and display name.
 - Users can view their own saved itineraries.
+- Users can favorite and unfavorite their own saved itineraries with immediate optimistic feedback while the server action persists the change.
+- Users can delete their own saved itineraries from the dashboard with immediate optimistic removal while the server action persists the deletion.
+- Users can favorite and unfavorite their own itinerary from the trip-detail view with immediate optimistic feedback.
+- Users can delete their own itinerary from the trip-detail view after confirmation and are redirected to the dashboard.
 - Users can edit only itineraries they own.
 - Users can enable or disable public sharing for an itinerary.
 - Anyone can view an itinerary only when its public sharing toggle is enabled.
@@ -16,12 +23,12 @@ Travelplanio stores user profiles and itineraries in Supabase Postgres, with Sup
 - Signed-in users on public pages see settings and user controls instead of login and get-started calls to action.
 - Signed-in users can open a user menu whose first option is Dashboard and second option is View Profile.
 - Settings remain available from a gear icon instead of appearing as a duplicate user-menu option.
-- Users may see v0-style account, settings, subscription, notification, favorite, and duplicate-trip controls before those features persist data.
+- Users may see v0-style account, settings, subscription, notification, and duplicate-trip controls before those features persist data.
 
 ## Database Schema
 
 - `profiles`: user profile rows keyed by Supabase Auth user ID.
-- `itineraries`: top-level itinerary records with owner, destination, dates, locale, title, share state, and generation metadata.
+- `itineraries`: top-level itinerary records with owner, destination, dates, locale, title, favorite state, share state, and generation metadata.
 - `itinerary_days`: day records belonging to itineraries with date, day number, summary, and ordering metadata.
 - `activities`: itinerary entries belonging to days with type, title, description, timing, place data, coordinates, provider metadata, and sort order.
 - `ai_generations`: optional audit records for generation status, model, prompt version, validation errors, and itinerary linkage.
@@ -46,6 +53,7 @@ itineraries (
   end_date date,
   locale text not null default 'en',
   is_public boolean not null default false,
+  is_favorite boolean not null default false,
   ai_model text,
   prompt_version text,
   created_at timestamptz not null default now(),
@@ -122,6 +130,7 @@ ai_generations (
 - Sensitive API keys remain server-only.
 - Database writes validate ownership and structured data before persistence.
 - Placeholder account and trip controls copied from the v0 UI must not create persistent records or modify user data until their server behavior is implemented.
+- Favorite and delete controls on dashboard and owner trip-detail views are backed by server actions and use optimistic UI updates so the interface does not wait on the network before reflecting the requested change.
 - Subscription and billing controls are visual placeholders only in the first version.
 
 ## Related Specs

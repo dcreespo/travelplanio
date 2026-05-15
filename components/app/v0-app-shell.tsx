@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useMemo, useOptimistic, useState } from "react";
 import {
   Bell,
   Calendar,
@@ -28,10 +28,14 @@ import {
   X,
 } from "lucide-react";
 
+import { DatePickerField } from "@/components/app/date-picker-field";
+import { DestinationAutocomplete, type SelectedDestination } from "@/components/app/destination-autocomplete";
+import { GenerationOverlay } from "@/components/app/generation-overlay";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { logoutAction } from "@/lib/auth/actions";
 import { generateItineraryAction, type GenerateItineraryState } from "@/lib/itinerary/actions";
+import { deleteItineraryAction, toggleItineraryFavoriteAction } from "@/lib/itinerary/mutations";
 
 export type TripCardView = {
   id: string;
@@ -55,16 +59,28 @@ type TabType = "trips" | "explore" | "create";
 
 const initialGenerationState: GenerateItineraryState = {};
 
+type OptimisticTripAction = { type: "favorite"; itineraryId: string; isFavorite: boolean } | { type: "delete"; itineraryId: string };
+
 export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: TripCardView[]; profile: ProfileView | null; initialTab?: TabType }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabType>(initialTab);
   const [searchQuery, setSearchQuery] = useState("");
   const [showDropdown, setShowDropdown] = useState<string | null>(null);
   const [destination, setDestination] = useState("");
+  const [selectedDestination, setSelectedDestination] = useState<SelectedDestination | null>(null);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [showDestinationError, setShowDestinationError] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [generationState, generateAction, isGenerating] = useActionState(generateItineraryAction, initialGenerationState);
+  const [optimisticTrips, addOptimisticTripAction] = useOptimistic(trips, (currentTrips, action: OptimisticTripAction) => {
+    if (action.type === "favorite") {
+      return currentTrips.map((trip) => (trip.id === action.itineraryId ? { ...trip, isFavorite: action.isFavorite } : trip));
+    }
+
+    return currentTrips.filter((trip) => trip.id !== action.itineraryId);
+  });
 
   const displayName = profile?.display_name || profile?.username || "John Doe";
   const initials = displayName
@@ -76,12 +92,12 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
 
   const filteredItineraries = useMemo(
     () =>
-      trips.filter(
+      optimisticTrips.filter(
         (it) =>
           it.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
           it.destination.toLowerCase().includes(searchQuery.toLowerCase()),
       ),
-    [searchQuery, trips],
+    [searchQuery, optimisticTrips],
   );
 
   function getDayCount() {
@@ -91,6 +107,13 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
   }
 
   const dayCount = getDayCount();
+  const maxEndDate = startDate
+    ? (() => {
+        const capped = new Date(startDate);
+        capped.setDate(capped.getDate() + 6);
+        return capped.toISOString().split("T")[0];
+      })()
+    : undefined;
 
   function handleEndDateChange(val: string) {
     if (startDate) {
@@ -105,12 +128,9 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
     setEndDate(val);
   }
 
-  function toggleFavorite(e: React.MouseEvent) {
-    e.stopPropagation();
-  }
-
   return (
     <div className="min-h-screen bg-background">
+      {isGenerating ? <GenerationOverlay destination={selectedDestination?.label ?? destination} /> : null}
       <header className="sticky top-0 z-50 border-b border-border bg-background/95 backdrop-blur-md">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex h-16 items-center justify-between">
@@ -206,7 +226,7 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
             <div className="flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-center">
               <div>
                 <h1 className="text-2xl font-bold text-foreground">My Trips</h1>
-                <p className="text-muted-foreground">{trips.length} saved itineraries</p>
+                <p className="text-muted-foreground">{optimisticTrips.length} saved itineraries</p>
               </div>
               <div className="relative w-full sm:w-auto">
                 <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -218,10 +238,10 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
               <button
                 type="button"
                 onClick={() => setActiveTab("create")}
-                className="group flex min-h-[320px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border bg-card p-8 transition-all duration-300 hover:border-primary/50 hover:bg-primary/5"
+                className="group flex h-[264px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border bg-card p-5 transition-all duration-300 hover:border-primary/50 hover:bg-primary/5"
               >
-                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-primary/10 transition-all duration-300 group-hover:scale-110 group-hover:bg-primary/20">
-                  <Plus className="h-8 w-8 text-primary transition-transform duration-300 group-hover:rotate-90" />
+                <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 transition-all duration-300 group-hover:scale-110 group-hover:bg-primary/20">
+                  <Plus className="h-6 w-6 text-primary transition-transform duration-300 group-hover:rotate-90" />
                 </div>
                 <span className="text-lg font-medium text-foreground transition-colors group-hover:text-primary">Create New Trip</span>
                 <span className="mt-1 text-sm text-muted-foreground">Plan your next adventure</span>
@@ -230,52 +250,38 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
               {filteredItineraries.map((itinerary) => (
                 <div
                   key={itinerary.id}
-                  className="group relative cursor-pointer overflow-hidden rounded-2xl border border-border bg-card transition-all duration-300 hover:border-primary/50 hover:shadow-xl hover:shadow-primary/5"
+                  className="group relative flex h-[264px] cursor-pointer flex-col overflow-visible rounded-2xl border border-border bg-card transition-all duration-300 hover:border-primary/50 hover:shadow-xl hover:shadow-primary/5"
                   onClick={() => router.push(`/app/itineraries/${itinerary.id}`)}
                 >
-                  <div className="relative h-40 overflow-hidden">
+                  <div className="relative h-36 shrink-0 overflow-hidden rounded-t-2xl">
                     {/* eslint-disable-next-line @next/next/no-img-element -- v0 card behavior uses img and the project uses a local placeholder until image enrichment exists. */}
                     <img src={itinerary.image} alt={itinerary.title} className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110" />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
 
-                    <button
-                      type="button"
-                      onClick={toggleFavorite}
-                      className={`absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-md transition-all duration-200 ${
-                        itinerary.isFavorite ? "bg-red-500/90 text-white" : "bg-black/30 text-white hover:bg-black/50"
-                      }`}
+                    <form
+                      action={async (formData) => {
+                        addOptimisticTripAction({
+                          type: "favorite",
+                          itineraryId: itinerary.id,
+                          isFavorite: !itinerary.isFavorite,
+                        });
+                        await toggleItineraryFavoriteAction(formData);
+                      }}
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute right-3 top-3 z-30"
                     >
-                      <Heart className={`h-4 w-4 ${itinerary.isFavorite ? "fill-current" : ""}`} />
-                    </button>
-
-                    <div className="absolute left-3 top-3">
+                      <input type="hidden" name="itineraryId" value={itinerary.id} />
+                      <input type="hidden" name="isFavorite" value={String(!itinerary.isFavorite)} />
                       <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setShowDropdown(showDropdown === itinerary.id ? null : itinerary.id);
-                        }}
-                        className="flex h-9 w-9 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-md transition-colors hover:bg-black/50"
+                        type="submit"
+                        aria-label={itinerary.isFavorite ? "Remove from favorites" : "Add to favorites"}
+                        className={`flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-md transition-all duration-200 ${
+                          itinerary.isFavorite ? "bg-red-500/90 text-white" : "bg-black/30 text-white hover:bg-black/50"
+                        }`}
                       >
-                        <MoreHorizontal className="h-4 w-4" />
+                        <Heart className={`h-4 w-4 ${itinerary.isFavorite ? "fill-current" : ""}`} />
                       </button>
-                      {showDropdown === itinerary.id ? (
-                        <div className="animate-in fade-in slide-in-from-top-2 absolute left-0 top-full z-10 mt-1 w-40 overflow-hidden rounded-xl border border-border bg-card shadow-xl duration-200">
-                          <button type="button" onClick={(e) => e.stopPropagation()} className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-foreground transition-colors hover:bg-secondary">
-                            <Edit3 className="h-4 w-4" />
-                            Edit
-                          </button>
-                          <button type="button" onClick={(e) => e.stopPropagation()} className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-foreground transition-colors hover:bg-secondary">
-                            <Share2 className="h-4 w-4" />
-                            Share
-                          </button>
-                          <button type="button" onClick={(e) => e.stopPropagation()} className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-red-500 transition-colors hover:bg-red-500/10">
-                            <Trash2 className="h-4 w-4" />
-                            Delete
-                          </button>
-                        </div>
-                      ) : null}
-                    </div>
+                    </form>
 
                     <div className="absolute bottom-3 left-3 right-3">
                       <h3 className="text-lg font-semibold text-white drop-shadow-lg">{itinerary.title}</h3>
@@ -283,8 +289,77 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
                     </div>
                   </div>
 
-                  <div className="p-4">
-                    <div className="mb-3 flex items-center gap-4 text-sm text-muted-foreground">
+                  <div className="absolute left-3 top-3 z-50">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setConfirmDeleteId(null);
+                        setShowDropdown(showDropdown === itinerary.id ? null : itinerary.id);
+                      }}
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-md transition-colors hover:bg-black/50"
+                    >
+                      <MoreHorizontal className="h-4 w-4" />
+                    </button>
+                    {showDropdown === itinerary.id ? (
+                      <div className="animate-in fade-in slide-in-from-top-2 absolute left-0 top-full z-50 mt-1 w-44 overflow-hidden rounded-xl border border-border bg-card shadow-xl duration-200">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setShowDropdown(null);
+                          }}
+                          className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-foreground transition-colors hover:bg-secondary"
+                        >
+                          <Edit3 className="h-4 w-4" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setShowDropdown(null);
+                          }}
+                          className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-foreground transition-colors hover:bg-secondary"
+                        >
+                          <Share2 className="h-4 w-4" />
+                          Share
+                        </button>
+                        {confirmDeleteId === itinerary.id ? (
+                          <form
+                            action={async (formData) => {
+                              addOptimisticTripAction({ type: "delete", itineraryId: itinerary.id });
+                              setShowDropdown(null);
+                              setConfirmDeleteId(null);
+                              await deleteItineraryAction(formData);
+                            }}
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <input type="hidden" name="itineraryId" value={itinerary.id} />
+                            <button type="submit" className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-sm text-red-500 transition-colors hover:bg-red-500/10">
+                              <Trash2 className="h-4 w-4" />
+                              Confirm delete
+                            </button>
+                          </form>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setConfirmDeleteId(itinerary.id);
+                            }}
+                            className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-red-500 transition-colors hover:bg-red-500/10"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-1 flex-col justify-between p-3.5">
+                    <div className="flex items-center gap-4 text-sm text-muted-foreground">
                       <div className="flex items-center gap-1.5">
                         <Calendar className="h-4 w-4" />
                         {itinerary.dates}
@@ -328,13 +403,37 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
               <p className="text-muted-foreground">Let AI plan your perfect itinerary</p>
             </div>
 
-            <form action={generateAction} className="space-y-6 rounded-2xl border border-border bg-card p-6">
+            <form
+              action={generateAction}
+              onSubmit={(event) => {
+                if (!selectedDestination) {
+                  event.preventDefault();
+                  setShowDestinationError(true);
+                }
+              }}
+              className="space-y-6 rounded-2xl border border-border bg-card p-6"
+            >
               <div className="space-y-2">
                 <label className="text-sm font-medium text-foreground">Where do you want to go?</label>
                 <div className="relative">
-                  <MapPin className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
-                  <Input placeholder="Enter destination (e.g., Paris, France)" name="destination" value={destination} onChange={(e) => setDestination(e.target.value)} className="h-12 border-border bg-secondary pl-11 transition-all focus:border-primary" required />
+                  <DestinationAutocomplete
+                    name="destination"
+                    placeIdName="destinationPlaceId"
+                    value={destination}
+                    onChange={(value) => {
+                      setDestination(value);
+                      if (showDestinationError) setShowDestinationError(false);
+                    }}
+                    selectedDestination={selectedDestination}
+                    onSelectedDestinationChange={(nextDestination) => {
+                      setSelectedDestination(nextDestination);
+                      if (nextDestination) setShowDestinationError(false);
+                    }}
+                    invalid={showDestinationError}
+                    required
+                  />
                 </div>
+                {showDestinationError ? <p className="text-sm text-destructive">Select a destination from the suggestions to continue.</p> : null}
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -343,17 +442,19 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
                     Start Date <span className="font-normal text-muted-foreground">(optional)</span>
                   </label>
                   <div className="relative">
-                    <Calendar className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
-                    <Input
-                      type="date"
+                    <DatePickerField
                       name="startDate"
                       value={startDate}
                       min={new Date().toISOString().split("T")[0]}
                       onChange={(e) => {
-                        setStartDate(e.target.value);
-                        if (endDate && endDate < e.target.value) setEndDate("");
+                        setStartDate(e);
+                        if (endDate && e && endDate < e) setEndDate("");
                       }}
-                      className="h-12 border-border bg-secondary pl-11 transition-all focus:border-primary"
+                      max={endDate || undefined}
+                      placeholder="Select start date"
+                      label="Select start date"
+                      rangeStart={startDate}
+                      rangeEnd={endDate}
                     />
                   </div>
                 </div>
@@ -362,8 +463,7 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
                     End Date <span className="font-normal text-muted-foreground">(optional)</span>
                   </label>
                   <div className="relative">
-                    <Calendar className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
-                    <Input type="date" name="endDate" value={endDate} min={startDate || new Date().toISOString().split("T")[0]} onChange={(e) => handleEndDateChange(e.target.value)} className="h-12 border-border bg-secondary pl-11 transition-all focus:border-primary" />
+                    <DatePickerField name="endDate" value={endDate} min={startDate || new Date().toISOString().split("T")[0]} max={maxEndDate} onChange={handleEndDateChange} placeholder="Select end date" label="Select end date" rangeStart={startDate} rangeEnd={endDate} />
                   </div>
                 </div>
               </div>
@@ -386,7 +486,11 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
 
               {generationState.error ? <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{generationState.error}</p> : null}
 
-              <Button className="group h-12 w-full bg-primary text-primary-foreground transition-all duration-300 hover:bg-primary/90 disabled:opacity-50" disabled={!destination.trim() || isGenerating}>
+              <Button
+                className="group h-12 w-full bg-primary text-primary-foreground transition-all duration-300 hover:bg-primary/90 disabled:opacity-50"
+                disabled={isGenerating}
+                aria-disabled={!selectedDestination || isGenerating}
+              >
                 <Sparkles className="mr-2 h-5 w-5 transition-transform duration-300 group-hover:rotate-12" />
                 {isGenerating ? "Generating..." : "Generate Itinerary"}
                 <ChevronRight className="ml-2 h-5 w-5 transition-transform duration-300 group-hover:translate-x-1" />

@@ -7,11 +7,9 @@ Guidance for coding agents working in this repository.
 Travelplanio is a Next.js App Router application for AI-generated, single-destination travel itineraries.
 
 The MVP supports:
-- English and Spanish locale routes.
 - Supabase Auth/Postgres persistence.
 - Structured AI itinerary generation.
 - Editable saved itineraries.
-- Theme-aware maps.
 - Public read-only itinerary sharing.
 
 ## Required workflow

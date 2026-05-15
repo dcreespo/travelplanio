@@ -44,7 +44,7 @@ export default async function DashboardPage() {
 
   const [{ data: profile }, { data: itineraries }] = await Promise.all([
     supabase.from("profiles").select("username, display_name").eq("id", user.id).single(),
-    supabase.from("itineraries").select("id, title, destination, start_date, end_date, updated_at, is_public").order("updated_at", { ascending: false }),
+    supabase.from("itineraries").select("id, title, destination, start_date, end_date, updated_at, is_public, is_favorite").order("updated_at", { ascending: false }),
   ]);
 
   const itineraryIds = (itineraries ?? []).map((itinerary) => itinerary.id);
@@ -55,7 +55,7 @@ export default async function DashboardPage() {
       ])
     : [{ data: [] }, { data: [] }];
 
-  const trips: TripCardView[] = (itineraries ?? []).map((itinerary, index) => ({
+  const trips: TripCardView[] = (itineraries ?? []).map((itinerary) => ({
     id: itinerary.id,
     title: itinerary.title,
     destination: itinerary.destination,
@@ -64,7 +64,7 @@ export default async function DashboardPage() {
     activities: (activities ?? []).filter((activity) => activity.itinerary_id === itinerary.id).length,
     image: defaultTravelImageSrc,
     lastEdited: formatLastEdited(itinerary.updated_at),
-    isFavorite: index < 2,
+    isFavorite: itinerary.is_favorite,
   }));
 
   return <V0AppShell trips={trips} profile={profile ? { ...profile, email: user.email } : { email: user.email }} />;

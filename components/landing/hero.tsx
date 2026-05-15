@@ -34,12 +34,12 @@ export function Hero() {
         </p>
 
         <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
-          <Link href="/signup">
-            <Button size="lg" className="btn-bounce bg-primary px-8 py-6 text-base text-primary-foreground transition-all duration-300 hover:bg-primary/90 hover:shadow-xl hover:shadow-primary/25 group">
+          <Button asChild size="lg" className="btn-bounce bg-primary px-8 py-6 text-base text-primary-foreground transition-all duration-300 hover:bg-primary/90 hover:shadow-xl hover:shadow-primary/25 group">
+            <Link href="/new">
               Start Planning Free
               <ArrowRight className="ml-2 h-5 w-5 transition-transform duration-300 group-hover:translate-x-1" />
-            </Button>
-          </Link>
+            </Link>
+          </Button>
           <Button variant="outline" size="lg" className="border-border px-8 py-6 text-base text-foreground transition-all duration-300 hover:border-primary/50 hover:bg-secondary group">
             <Play className="mr-2 h-4 w-4 transition-transform duration-300 group-hover:scale-110" />
             Watch Demo

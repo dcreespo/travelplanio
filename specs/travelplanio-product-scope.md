@@ -5,6 +5,7 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 ## Product Goals
 
 - Visitors can understand Travelplanio from an SEO-focused landing page and convert to sign up.
+- Visitors can open the itinerary creation form and enter destination/dates before creating an account.
 - Users can sign up, log in, and manage their own saved itineraries.
 - Users can generate a structured itinerary for one destination using optional start and end dates.
 - Users can save, revise, reorder, and share generated itineraries.
@@ -18,6 +19,8 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 - User profile data includes username and display name.
 - Itinerary generation supports one destination at a time.
 - The generation form asks for destination plus optional start and end dates.
+- Signed-out visitors can fill the generation form, but actual itinerary generation requires sign-up or sign-in.
+- When a signed-out visitor submits the generation form, the auth modal appears and successful auth resumes itinerary generation with the pending destination and dates.
 - If dates are omitted, the generated itinerary defaults to one day.
 - Each itinerary day contains two morning activities, one lunch place, two afternoon activities, and one dinner place.
 - AI output is structured JSON and must pass validation before persistence.
@@ -50,7 +53,7 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 - Real-time multiplayer presence.
 - Offline mode.
 - Payments or subscriptions.
-- Persistent favorites, duplicate-trip behavior, account settings, notification preferences, subscription management, and public trip exploration.
+- Duplicate-trip behavior, account settings, notification preferences, subscription management, and public trip exploration.
 - Native mobile apps.
 - User-selectable map styles such as satellite, outdoor, or watercolor.
 - User-selectable theme modes.

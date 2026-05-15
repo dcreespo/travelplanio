@@ -88,9 +88,15 @@ export function Pricing() {
                 ))}
               </ul>
 
-              <Button asChild className={`btn-bounce w-full transition-all duration-300 ${plan.popular ? "bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/25" : "bg-secondary text-secondary-foreground hover:bg-primary hover:text-primary-foreground"}`} size="lg">
-                <Link href={plan.name === "Free" ? "/signup" : "/app"}>{plan.cta}</Link>
-              </Button>
+              {plan.name === "Free" ? (
+                <Button asChild className={`btn-bounce w-full transition-all duration-300 ${plan.popular ? "bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/25" : "bg-secondary text-secondary-foreground hover:bg-primary hover:text-primary-foreground"}`} size="lg">
+                  <Link href="/new">{plan.cta}</Link>
+                </Button>
+              ) : (
+                <Button asChild className={`btn-bounce w-full transition-all duration-300 ${plan.popular ? "bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/25" : "bg-secondary text-secondary-foreground hover:bg-primary hover:text-primary-foreground"}`} size="lg">
+                  <Link href="/app">{plan.cta}</Link>
+                </Button>
+              )}
             </div>
           ))}
         </div>

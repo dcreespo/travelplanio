@@ -4,6 +4,7 @@ import Link from "next/link";
 import { MapPin, Menu, X } from "lucide-react";
 import { useState } from "react";
 
+import { AuthModalTrigger } from "@/components/auth/auth-modal";
 import { AccountControls } from "@/components/navigation/account-controls";
 import { Button } from "@/components/ui/button";
 
@@ -51,16 +52,12 @@ export function PublicHeaderClient({ showAnchors = false, isAuthenticated, profi
               <AccountControls profile={profile} />
             ) : (
               <>
-                <Link href="/login">
-                  <Button variant="ghost" size="sm" className="text-muted-foreground transition-all duration-200 hover:bg-secondary/80 hover:text-foreground">
-                    Log in
-                  </Button>
-                </Link>
-                <Link href="/signup">
-                  <Button size="sm" className="btn-bounce bg-primary text-primary-foreground transition-all duration-200 hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/25">
-                    Get Started
-                  </Button>
-                </Link>
+                <AuthModalTrigger mode="login" variant="ghost" size="sm" className="text-muted-foreground transition-all duration-200 hover:bg-secondary/80 hover:text-foreground">
+                  Log in
+                </AuthModalTrigger>
+                <Button asChild size="sm" className="btn-bounce bg-primary text-primary-foreground transition-all duration-200 hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/25">
+                  <Link href="/new">Get Started</Link>
+                </Button>
               </>
             )}
           </div>
@@ -94,16 +91,14 @@ export function PublicHeaderClient({ showAnchors = false, isAuthenticated, profi
                   </>
                 ) : (
                   <>
-                    <Link href="/login" onClick={() => setMobileMenuOpen(false)}>
-                      <Button variant="ghost" size="sm" className="w-full justify-start text-muted-foreground">
-                        Log in
-                      </Button>
-                    </Link>
-                    <Link href="/signup" onClick={() => setMobileMenuOpen(false)}>
-                      <Button size="sm" className="w-full bg-primary text-primary-foreground">
+                    <AuthModalTrigger mode="login" variant="ghost" size="sm" className="w-full justify-start text-muted-foreground" onClick={() => setMobileMenuOpen(false)}>
+                      Log in
+                    </AuthModalTrigger>
+                    <Button asChild size="sm" className="w-full bg-primary text-primary-foreground">
+                      <Link href="/new" onClick={() => setMobileMenuOpen(false)}>
                         Get Started
-                      </Button>
-                    </Link>
+                      </Link>
+                    </Button>
                   </>
                 )}
               </div>

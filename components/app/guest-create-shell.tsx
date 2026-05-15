@@ -1,0 +1,159 @@
+"use client";
+
+import type { FormEvent } from "react";
+import { useState } from "react";
+import { ChevronRight, Clock, Sparkles } from "lucide-react";
+
+import { DatePickerField } from "@/components/app/date-picker-field";
+import { DestinationAutocomplete, type SelectedDestination } from "@/components/app/destination-autocomplete";
+import { openAuthModal } from "@/components/auth/auth-modal";
+import { Button } from "@/components/ui/button";
+
+export function GuestCreateShell() {
+  const [destination, setDestination] = useState("");
+  const [selectedDestination, setSelectedDestination] = useState<SelectedDestination | null>(null);
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [showDestinationError, setShowDestinationError] = useState(false);
+
+  function getDayCount() {
+    if (!startDate || !endDate) return 1;
+    const diff = Math.ceil((new Date(endDate).getTime() - new Date(startDate).getTime()) / 86_400_000);
+    return Math.max(1, Math.min(diff + 1, 7));
+  }
+
+  function handleEndDateChange(value: string) {
+    if (startDate) {
+      const diff = Math.ceil((new Date(value).getTime() - new Date(startDate).getTime()) / 86_400_000);
+      if (diff + 1 > 7) {
+        const capped = new Date(startDate);
+        capped.setDate(capped.getDate() + 6);
+        setEndDate(capped.toISOString().split("T")[0]);
+        return;
+      }
+    }
+
+    setEndDate(value);
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const trimmedDestination = destination.trim();
+    if (!trimmedDestination || !selectedDestination) {
+      setShowDestinationError(true);
+      return;
+    }
+
+    openAuthModal("signup", {
+      destination: selectedDestination.description,
+      destinationPlaceId: selectedDestination.placeId,
+      startDate,
+      endDate,
+    });
+  }
+
+  const dayCount = getDayCount();
+  const today = new Date().toISOString().split("T")[0];
+  const maxEndDate = startDate
+    ? (() => {
+        const capped = new Date(startDate);
+        capped.setDate(capped.getDate() + 6);
+        return capped.toISOString().split("T")[0];
+      })()
+    : undefined;
+
+  return (
+    <main className="mx-auto max-w-7xl px-4 pb-16 pt-32 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-2xl">
+        <div className="mb-8 text-center">
+          <div className="mb-4 inline-flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10">
+            <Sparkles className="h-8 w-8 text-primary" />
+          </div>
+          <h1 className="mb-2 text-2xl font-bold text-foreground">Create New Trip</h1>
+          <p className="text-muted-foreground">Choose your destination first. You will create an account when you generate the itinerary.</p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="space-y-6 rounded-2xl border border-border bg-card p-6 shadow-2xl shadow-primary/5">
+          <div className="space-y-2">
+            <label className="text-sm font-medium text-foreground">Where do you want to go?</label>
+            <div className="relative">
+              <DestinationAutocomplete
+                value={destination}
+                onChange={(value) => {
+                  setDestination(value);
+                  if (showDestinationError) setShowDestinationError(false);
+                }}
+                selectedDestination={selectedDestination}
+                onSelectedDestinationChange={(nextDestination) => {
+                  setSelectedDestination(nextDestination);
+                  if (nextDestination) setShowDestinationError(false);
+                }}
+                invalid={showDestinationError}
+                required
+              />
+            </div>
+            {showDestinationError ? <p className="text-sm text-destructive">Select a destination from the suggestions to continue.</p> : null}
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">
+                Start Date <span className="font-normal text-muted-foreground">(optional)</span>
+              </label>
+              <div className="relative">
+                <DatePickerField
+                  value={startDate}
+                  onChange={(value) => {
+                    setStartDate(value);
+                    if (endDate && value && endDate < value) setEndDate("");
+                  }}
+                  min={today}
+                  max={endDate || undefined}
+                  placeholder="Select start date"
+                  label="Select start date"
+                  rangeStart={startDate}
+                  rangeEnd={endDate}
+                />
+              </div>
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium text-foreground">
+                End Date <span className="font-normal text-muted-foreground">(optional)</span>
+              </label>
+              <div className="relative">
+                <DatePickerField value={endDate} onChange={handleEndDateChange} min={startDate || today} max={maxEndDate} placeholder="Select end date" label="Select end date" rangeStart={startDate} rangeEnd={endDate} />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 rounded-xl border border-primary/20 bg-primary/10 px-4 py-3">
+            <Clock className="h-4 w-4 shrink-0 text-primary" />
+            <p className="text-sm text-foreground">
+              {startDate && endDate ? (
+                <>
+                  Your trip will be <span className="font-semibold text-primary">{dayCount} day{dayCount > 1 ? "s" : ""}</span>
+                  {dayCount === 7 ? <span className="text-muted-foreground"> (maximum)</span> : null}
+                </>
+              ) : (
+                <>
+                  No dates set - a <span className="font-semibold text-primary">1-day</span> itinerary will be generated. Max is <span className="font-semibold text-primary">7 days</span>.
+                </>
+              )}
+            </p>
+          </div>
+
+          <Button
+            type="submit"
+            className="group h-12 w-full bg-primary text-primary-foreground transition-all duration-300 hover:bg-primary/90 disabled:opacity-50"
+            aria-disabled={!selectedDestination}
+          >
+            <Sparkles className="mr-2 h-5 w-5 transition-transform duration-300 group-hover:rotate-12" />
+            Generate Itinerary
+            <ChevronRight className="ml-2 h-5 w-5 transition-transform duration-300 group-hover:translate-x-1" />
+          </Button>
+        </form>
+      </div>
+    </main>
+  );
+}

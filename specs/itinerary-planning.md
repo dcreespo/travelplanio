@@ -1,15 +1,23 @@
 # Itinerary Planning
 
-Travelplanio lets authenticated users generate, save, map, and share day-by-day itineraries for a single destination. Edit, add, delete, and reorder controls may appear as v0-style placeholder UI until those behaviors are rebuilt into the new detail layout.
+Travelplanio lets authenticated users generate, save, favorite, delete, map, and share day-by-day itineraries for a single destination. Edit, add, delete, and reorder controls inside the itinerary detail layout may appear as v0-style placeholder UI until those behaviors are rebuilt into that layout.
 
 ## User Capabilities
 
 - Users can enter a destination and optional start and end dates.
+- Users must select a Google Places destination suggestion before itinerary generation is enabled.
+- Users see Google Places destination suggestions while typing, and typed text is not enough to generate until a suggestion is selected.
+- Users select optional start and end dates through a styled Travelplanio calendar picker instead of browser-native date inputs, with a mobile bottom-sheet presentation on small screens.
+- Users see a full-screen itinerary-generation overlay while authenticated generation is in progress.
 - Users receive a day-by-day itinerary for one destination.
 - Users without dates receive a one-day itinerary by default.
 - Users with dates receive one itinerary day per calendar day in the selected range.
 - Each generated day includes two morning activities, one lunch place, two afternoon activities, and one dinner place.
 - Users can save generated itineraries to their account.
+- Users can favorite and unfavorite saved itineraries from the dashboard with optimistic feedback.
+- Users can delete saved itineraries from the dashboard with optimistic removal after confirmation.
+- Users can favorite and unfavorite a saved itinerary from the owner trip-detail view with optimistic feedback.
+- Users can delete a saved itinerary from the owner trip-detail view after confirmation and return to the dashboard.
 - Users can see v0-style controls for editing, deleting, adding, and reordering itinerary content.
 - Placeholder edit, delete, add, and reorder controls do not persist data until those behaviors are rebuilt into the new detail layout.
 - Users can view activities grouped by day.
@@ -18,8 +26,9 @@ Travelplanio lets authenticated users generate, save, map, and share day-by-day 
 - Mobile users can switch between itinerary view and map view.
 - Desktop users can see the itinerary panel and map at the same time.
 - Users see the v0 trip layout adapted to real saved itinerary data.
+- Dashboard trip cards and the create-new-trip card use a compact matched height to reduce empty space while keeping grid alignment.
 - Users may see trip and activity image slots populated by one local default travel image until destination/activity image enrichment is implemented.
-- Users may see v0-style controls such as favorites, duplicate trip, and overflow menus before those actions persist data.
+- Users may see v0-style controls such as duplicate trip and overflow menus before those actions persist data.
 
 ## AI Generation Requirements
 
@@ -33,7 +42,8 @@ Travelplanio lets authenticated users generate, save, map, and share day-by-day 
 
 ## Place and Map Requirements
 
-- Google Places is used for place search and place enrichment.
+- Google Places is used for destination autocomplete, place search, and place enrichment.
+- Google Places place details are used server-side to validate selected destinations before generation.
 - MapLibre GL JS is used for interactive world map display.
 - MapTiler provides the map styles and tiles.
 - The map uses the existing Travelplanio interactive map implementation, including the current Leaflet fallback path when configured.
