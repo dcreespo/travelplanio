@@ -1,3 +1,12 @@
+export type ActivityPlaceImage = {
+  id: string;
+  provider: "google_places" | "wikimedia" | "unsplash" | "local";
+  width: number | null;
+  height: number | null;
+  attribution_text: string | null;
+  attribution_html: string | null;
+};
+
 export type ItineraryActivity = {
   id: string;
   day_id: string;
@@ -11,8 +20,10 @@ export type ItineraryActivity = {
   address: string | null;
   latitude: number | null;
   longitude: number | null;
+  google_place_id?: string | null;
   estimated_duration_minutes: number | null;
   sort_order: number;
+  image: ActivityPlaceImage | null;
 };
 
 export type ItineraryDay = {

@@ -3,23 +3,39 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export async function getItineraryViewModel(id: string): Promise<ItineraryViewModel | null> {
   const supabase = await createSupabaseServerClient();
-  const [{ data: itinerary }, { data: days }, { data: activities }] = await Promise.all([
+  const [{ data: itinerary, error: itineraryError }, { data: days, error: daysError }, { data: activities, error: activitiesError }] = await Promise.all([
     supabase.from("itineraries").select("id, title, destination, start_date, end_date, is_public, is_favorite").eq("id", id).single(),
     supabase.from("itinerary_days").select("id, day_number, date, title, summary, sort_order").eq("itinerary_id", id).order("sort_order"),
     supabase
       .from("activities")
       .select(
-        "id, day_id, activity_type, time_slot, title, description, category, notes, place_name, address, latitude, longitude, estimated_duration_minutes, sort_order",
+        "id, day_id, activity_type, time_slot, title, description, category, notes, place_name, address, latitude, longitude, google_place_id, estimated_duration_minutes, sort_order, activity_place_images(id, provider, width, height, attribution_text, attribution_html)",
       )
       .eq("itinerary_id", id)
       .order("sort_order"),
   ]);
 
-  if (!itinerary) {
+  if (itineraryError || !itinerary) {
     return null;
   }
 
-  const normalizedActivities = (activities ?? []) as ItineraryActivity[];
+  if (daysError) {
+    throw new Error(daysError.message);
+  }
+
+  if (activitiesError) {
+    throw new Error(activitiesError.message);
+  }
+
+  const normalizedActivities = (activities ?? []).map((activity) => {
+    const images = (activity.activity_place_images ?? []) as ItineraryActivity["image"][];
+    const { activity_place_images, ...rest } = activity;
+    void activity_place_images;
+    return {
+      ...rest,
+      image: images[0] ?? null,
+    };
+  }) as ItineraryActivity[];
   const normalizedDays = ((days ?? []) as Omit<ItineraryDay, "activities">[]).map((day) => ({
     ...day,
     activities: normalizedActivities.filter((activity) => activity.day_id === day.id),

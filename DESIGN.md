@@ -9,7 +9,7 @@ Travelplanio should now follow the v0 redesign as the primary UI direction: visu
 - The v0 visual design is the fixed product theme; there is no language switcher and no dark/light mode switcher.
 - The landing page can stay mostly static and conversion-focused.
 - Authenticated app pages must connect the v0 UI to real Supabase and itinerary data where the product already has working behavior.
-- Placeholder v0 interactions may remain temporarily, even when they do not persist.
+- Placeholder v0 interactions may remain temporarily only when they are visibly disabled or clearly non-mutating.
 
 ## Navigation
 
@@ -18,10 +18,11 @@ Travelplanio should now follow the v0 redesign as the primary UI direction: visu
 - Public signed-out navigation shows the Travelplanio brand, landing anchors, login, and get-started actions.
 - Public signed-out get-started actions link to the public `/new` creation form instead of opening auth immediately.
 - Public signed-in navigation hides login and get-started actions.
-- Public signed-in navigation shows a settings gear and a user icon.
-- Authenticated app navigation also shows a settings gear and a user icon.
-- The user icon opens a menu whose first item is Dashboard and second item is View Profile.
-- The user menu does not include Settings because settings are represented by the gear icon.
+- Public signed-in navigation shows a standalone Dashboard button and a user avatar menu.
+- Authenticated app navigation shows the user avatar menu without a global settings gear.
+- The avatar menu is the single account menu and includes user identity, Dashboard, Account settings, Subscription, Help Center, and Sign out.
+- Account settings is a real authenticated page at `/app/settings`; profile editing is the Profile section inside that page.
+- Trip-specific actions such as favorite, share, edit, and delete stay near itinerary headers instead of moving into the avatar menu.
 - Mobile navigation should keep the v0 layout language while preserving access to dashboard, create trip, profile, and sign out.
 
 ## Layout
@@ -29,15 +30,15 @@ Travelplanio should now follow the v0 redesign as the primary UI direction: visu
 - Use the v0 landing layout and content hierarchy as the replacement public experience.
 - Use the v0 dashboard layout for saved trips, search, create-trip entry, and visual trip cards.
 - Use compact matched dashboard cards for saved trips and the create-new-trip entry so grid rows avoid excess empty space.
-- Use the v0 itinerary layout for trip detail pages while preserving Travelplanio's existing editable itinerary behavior.
+- Use a premium two-panel itinerary workspace for trip detail pages while preserving Travelplanio's existing persistence, sharing, and map behavior.
 - Itinerary pages keep the real interactive map implementation instead of the v0 static map mock.
-- Desktop itinerary pages should keep a clear planning panel and map area.
+- Desktop itinerary pages should use a full-width workspace with a 460-520px planning panel and a supporting map that fills the remaining space.
 - Mobile itinerary pages should remain usable without overlapping controls, images, cards, or map content.
 
 ## Visual System
 
 - Use the v0 color palette, spacing rhythm, card styling, icon language, and motion patterns as the baseline.
-- Use local default travel imagery anywhere the v0 UI expects trip or activity images and real dynamic imagery is not available yet.
+- Use Google Places photos for mapped trip and activity imagery when available, preserving attribution, with local default travel imagery as the fallback.
 - Avoid remote placeholder image dependencies in production UI unless a real image provider has been intentionally added.
 - Keep focus states visible and controls reachable by keyboard.
 - Use lucide icons for navigation, trip actions, settings, user menu, and compact controls.
@@ -49,11 +50,11 @@ Travelplanio should now follow the v0 redesign as the primary UI direction: visu
 - Import or adapt v0 components only after checking they do not break existing auth, persistence, routing, or map behavior.
 - Preserve existing server actions and data-loading boundaries for login, signup, profile, itinerary generation, editing, sharing, and logout.
 - Replace static v0 trip arrays with real itinerary data from Supabase.
-- Use shared Google Places destination autocomplete in create-trip forms while preserving free-text entry.
+- Use shared Google Places destination autocomplete in create-trip forms and require a selected suggestion before generation.
 - Require users to select a Google Places destination suggestion before generation; typed text alone is treated as incomplete input.
 - Use a custom Travelplanio-styled calendar picker instead of native date inputs.
-- Use a shared default travel image component or constant for trip and activity image slots.
-- Keep placeholder controls for duplicate trip, settings, subscription, notifications, and explore as mock UI until their behavior is implemented.
+- Use shared place image helpers for Google Places photos and a shared default travel image component or constant for fallback trip and activity image slots.
+- Keep placeholder controls for duplicate trip, subscription, and notifications as mock UI until their behavior is implemented. Do not show an authenticated Explore tab until that area has a real product purpose.
 - Dashboard favorite and delete controls are real persisted actions.
 - Placeholder controls must not write to Supabase or call mutating server actions.
 
@@ -63,7 +64,7 @@ Travelplanio should now follow the v0 redesign as the primary UI direction: visu
   - Use the v0 landing sections and static content.
   - Signed-out planning calls to action link to `/new` so visitors can enter destination and dates before authenticating.
   - Login opens a simple auth modal without leaving the landing page.
-  - Signed-in users see settings and user controls instead of login and get started.
+  - Signed-in users see a Dashboard button and avatar account menu instead of login and get started.
 - Auth pages:
   - Keep real Supabase auth flows.
   - Use a simple modal for public login and signup.
@@ -72,10 +73,11 @@ Travelplanio should now follow the v0 redesign as the primary UI direction: visu
   - Show saved itineraries as v0-style trip cards.
   - Use real saved itinerary data.
   - Keep trip cards and the create-new-trip card compact and equal in height.
-  - Show the local default travel image for every trip until dynamic trip imagery exists.
+  - Show a Google Places photo as the trip hero when an activity photo is available, falling back to the local default travel image.
   - Persist favorite state from the trip card with immediate optimistic feedback.
   - Delete removes the owned itinerary after confirmation and optimistically removes the card while persistence completes.
-  - Keep v0 mock interactions for duplicate, edit, share, and unsupported overflow actions until persistence is added.
+  - Keep v0 mock interactions for duplicate and unsupported overflow actions until persistence is added.
+  - Do not show the old Explore tab in the authenticated dashboard shell.
 - New itinerary:
   - Use the v0 create-trip form style.
   - Show Google Places destination suggestions while users type, close the dropdown after selection, and require a selected suggestion before generation.
@@ -87,12 +89,23 @@ Travelplanio should now follow the v0 redesign as the primary UI direction: visu
   - Keep the existing destination and optional date behavior.
   - Keep existing AI generation and save flow.
 - Itinerary workspace:
-  - Prefer the v0 trip detail layout.
+  - Use a planning-first, full-width two-panel desktop layout with itinerary content on the left and the supporting map on the right.
   - Keep existing sharing and read-only public behavior.
-  - Keep edit, reorder, add, and delete controls as v0-style placeholder UI until those behaviors are rebuilt into the new detail layout.
+  - Keep the trip header compact with trip-level Days, Stops, and Approx total time stats.
+  - Approx total time is derived from activity durations plus the same coordinate-based walking estimates shown between stop cards.
+  - Use informative day tabs with a clear active cyan state and secondary metadata such as weekday, flexible dates, stop count, or empty state.
+  - Use compact timeline-style stop cards for the selected day, with only the selected card expanding for richer detail or imagery.
+  - Show approximate walking time between consecutive stops when both stops have coordinates, using a simple local calculation rather than a routing provider.
+  - Scope map pins, route line, popups, and bounds to the selected day.
+  - Keep numbered map pins readable and make the selected pin larger with a clear ring/glow.
+  - Use dark readable map popups or overlays instead of default low-contrast popup styling.
+  - Sync selected activity cards and map pins in both directions.
+  - Provide view mode by default and an owner-only edit mode with persisted trip, day, activity, add, delete, and reorder controls.
+  - Keep edit mode visually obvious with a top-level amber editing banner above both the itinerary panel and map without covering either surface, and reflect add, delete, reorder, title, day, and activity edits optimistically while persistence completes.
+  - Hide owner edit controls from public read-only pages.
   - Persist owner favorite and delete trip actions from the header controls.
   - Use the current Travelplanio map implementation with MapLibre, MapTiler, ordered pins, route line, popups, and the existing fallback provider behavior.
-  - Use default travel imagery for activity image slots until a real provider is introduced.
+  - Use Google Places photos for mapped activity image slots when available, and use default travel imagery when no provider photo exists.
 
 ## Accessibility and Responsiveness
 

@@ -10,6 +10,7 @@ import { getDictionary } from "@/lib/i18n/dictionaries";
 import { addDays, getItineraryDayCount } from "@/lib/itinerary/dates";
 import { generatedItinerarySchema, itineraryGenerationInputSchema, type ItineraryGenerationInput, type PersistedItinerary } from "@/lib/itinerary/schema";
 import { enrichItineraryPlaces, getGooglePlaceDestination } from "@/lib/places/google";
+import { upsertGooglePlacePhotoForActivity } from "@/lib/places/photo-metadata";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export type GenerateItineraryState = {
@@ -133,7 +134,7 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
       }
 
       const dayId = createdDay.id as string;
-      const { error: activitiesError } = await supabase.from("activities").insert(
+      const { data: createdActivities, error: activitiesError } = await supabase.from("activities").insert(
         day.activities.map((activity) => ({
           itinerary_id: itineraryId,
           day_id: dayId,
@@ -151,10 +152,19 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
           estimated_duration_minutes: activity.estimatedDurationMinutes ?? null,
           sort_order: activity.sortOrder,
         })),
-      );
+      ).select("id, google_place_id");
 
       if (activitiesError) {
         throw new Error(activitiesError.message);
+      }
+
+      for (const activity of createdActivities ?? []) {
+        await upsertGooglePlacePhotoForActivity(supabase, {
+          itineraryId,
+          activityId: activity.id,
+          googlePlaceId: activity.google_place_id,
+          languageCode: "en",
+        });
       }
     }
 

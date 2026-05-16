@@ -5,6 +5,31 @@ type GooglePlace = {
   displayName?: { text?: string };
   formattedAddress?: string;
   location?: { latitude?: number; longitude?: number };
+  photos?: GooglePlacePhoto[];
+};
+
+type GooglePlacePhotoAuthorAttribution = {
+  displayName?: string;
+  uri?: string;
+  photoUri?: string;
+};
+
+type GooglePlacePhoto = {
+  name?: string;
+  widthPx?: number;
+  heightPx?: number;
+  authorAttributions?: GooglePlacePhotoAuthorAttribution[];
+};
+
+export type GooglePlacePhotoMetadata = {
+  provider: "google_places";
+  providerPhotoName: string;
+  providerReference: string;
+  width: number | null;
+  height: number | null;
+  authorAttributions: GooglePlacePhotoAuthorAttribution[];
+  attributionText: string | null;
+  attributionHtml: string | null;
 };
 
 export type PlaceAutocompleteSuggestion = {
@@ -41,6 +66,34 @@ type LegacyPlaceDetails = {
   name?: string;
   formatted_address?: string;
 };
+
+function normalizePhotoAttribution(attributions: GooglePlacePhotoAuthorAttribution[] | undefined) {
+  const normalized = attributions ?? [];
+  const attributionText = normalized.map((attribution) => attribution.displayName).filter(Boolean).join(", ") || null;
+  const attributionHtml =
+    normalized
+      .map((attribution) => {
+        if (!attribution.displayName) return null;
+        return attribution.uri ? `<a href=\"${attribution.uri}\" rel=\"noreferrer\">${attribution.displayName}</a>` : attribution.displayName;
+      })
+      .filter(Boolean)
+      .join(", ") || null;
+
+  return { authorAttributions: normalized, attributionText, attributionHtml };
+}
+
+function chooseBestPhoto(photos: GooglePlacePhoto[] | undefined) {
+  const usablePhotos = (photos ?? []).filter((photo) => photo.name);
+
+  if (!usablePhotos.length) {
+    return null;
+  }
+
+  return (
+    usablePhotos.find((photo) => typeof photo.widthPx === "number" && typeof photo.heightPx === "number" && photo.widthPx >= photo.heightPx) ??
+    usablePhotos[0]
+  );
+}
 
 async function getErrorDetail(response: Response) {
   const body = await response.text();
@@ -226,6 +279,66 @@ export async function getGooglePlaceDestination(placeId: string, languageCode = 
     secondaryText: payload.result.formatted_address ?? null,
     description: [payload.result.name, payload.result.formatted_address].filter(Boolean).join(", "),
   };
+}
+
+export async function getGooglePlacePhotoMetadata(placeId: string): Promise<GooglePlacePhotoMetadata | null> {
+  const trimmedPlaceId = placeId.trim();
+
+  if (!trimmedPlaceId) {
+    return null;
+  }
+
+  const apiKey = process.env.GOOGLE_PLACES_API_KEY;
+
+  if (!apiKey) {
+    throw new Error("Google Places API key is not configured.");
+  }
+
+  const response = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(trimmedPlaceId)}`, {
+    headers: {
+      "X-Goog-Api-Key": apiKey,
+      "X-Goog-FieldMask": "id,photos",
+    },
+    next: { revalidate: 86_400 },
+  });
+
+  if (!response.ok) {
+    throw new Error(`Google Places photo details failed with status ${response.status}: ${await getErrorDetail(response)}`);
+  }
+
+  const payload = (await response.json()) as GooglePlace;
+  const photo = chooseBestPhoto(payload.photos);
+
+  if (!photo?.name) {
+    return null;
+  }
+
+  const attribution = normalizePhotoAttribution(photo.authorAttributions);
+
+  return {
+    provider: "google_places",
+    providerPhotoName: photo.name,
+    providerReference: trimmedPlaceId,
+    width: photo.widthPx ?? null,
+    height: photo.heightPx ?? null,
+    ...attribution,
+  };
+}
+
+export function buildGooglePlacePhotoMediaUrl(photoName: string, maxWidthPx: number) {
+  const apiKey = process.env.GOOGLE_PLACES_API_KEY;
+
+  if (!apiKey) {
+    throw new Error("Google Places API key is not configured.");
+  }
+
+  const params = new URLSearchParams({
+    maxWidthPx: String(maxWidthPx),
+    skipHttpRedirect: "false",
+    key: apiKey,
+  });
+
+  return `https://places.googleapis.com/v1/${photoName}/media?${params.toString()}`;
 }
 
 function buildPlaceQuery(activity: GeneratedActivity, destination: string) {

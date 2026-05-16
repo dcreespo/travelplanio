@@ -19,7 +19,7 @@ export function PublicHeader({ showAnchors = false }: PublicHeaderProps) {
 
       const { data: profile } = await supabase.from("profiles").select("username, display_name").eq("id", user.id).single();
 
-      return { isAuthenticated: true, profile };
+      return { isAuthenticated: true, profile: profile ? { ...profile, email: user.email } : { email: user.email } };
     } catch {
       return { isAuthenticated: false, profile: null };
     }
@@ -32,7 +32,7 @@ async function PublicHeaderContent({
   showAnchors,
   sessionProfilePromise,
 }: PublicHeaderProps & {
-  sessionProfilePromise: Promise<{ isAuthenticated: boolean; profile: { username?: string | null; display_name?: string | null } | null }>;
+  sessionProfilePromise: Promise<{ isAuthenticated: boolean; profile: { username?: string | null; display_name?: string | null; email?: string | null } | null }>;
 }) {
   const { isAuthenticated, profile } = await sessionProfilePromise;
 

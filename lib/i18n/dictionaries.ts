@@ -137,7 +137,7 @@ const dictionaries = {
       welcomeBack: "Welcome back",
       loginTitle: "Sign in to Travelplanio",
       loginBody: "Open your dashboard, continue an itinerary, or jump into your profile from the shared navigation.",
-      loginPoints: ["Recent itineraries stay editable from the dashboard.", "Public sharing remains owner-controlled.", "Settings and profile controls are available from the navigation."],
+      loginPoints: ["Recent itineraries stay editable from the dashboard.", "Public sharing remains owner-controlled.", "Account settings are available from the avatar menu."],
       accountAccess: "Account access",
       accountAccessBody: "Use the email and password connected to your saved trips.",
       createAccount: "Create an account",

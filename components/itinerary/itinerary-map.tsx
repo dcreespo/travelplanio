@@ -3,15 +3,18 @@
 import maplibregl from "maplibre-gl";
 import type { GeoJSONSource } from "maplibre-gl";
 import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { MapPoint } from "@/components/itinerary/map-types";
-import type { ItineraryViewModel } from "@/components/itinerary/types";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 import { resolveMapTilerStyleUrl } from "@/lib/maps/maptiler-styles";
 
 type ItineraryMapProps = {
-  itinerary: ItineraryViewModel;
+  points: MapPoint[];
+  selectedActivityId: string | null;
+  onSelectActivity: (activityId: string) => void;
+  onClearSelection: () => void;
+  emptyLabel?: string;
 };
 
 const routeSourceId = "travelplanio-route";
@@ -92,6 +95,10 @@ function getZeroSizeDiagnostic(container: HTMLDivElement) {
   return `Map container is still zero-sized. Container ${sizes.container?.width ?? 0}x${sizes.container?.height ?? 0}; parent ${sizes.parent?.width ?? 0}x${sizes.parent?.height ?? 0}.`;
 }
 
+function isZeroSizeMapNotice(notice: string | null) {
+  return notice === zeroSizeNotice || notice?.startsWith("Map container is still zero-sized.");
+}
+
 function addOrUpdateRouteLine(map: maplibregl.Map, points: MapPoint[]) {
   if (!map.isStyleLoaded()) {
     return false;
@@ -119,9 +126,9 @@ function addOrUpdateRouteLine(map: maplibregl.Map, points: MapPoint[]) {
         "line-join": "round",
       },
       paint: {
-        "line-color": "#ffffff",
-        "line-opacity": 0.9,
-        "line-width": 7,
+        "line-color": "#020617",
+        "line-opacity": 0.85,
+        "line-width": 9,
       },
     });
   }
@@ -136,9 +143,9 @@ function addOrUpdateRouteLine(map: maplibregl.Map, points: MapPoint[]) {
         "line-join": "round",
       },
       paint: {
-        "line-color": "#0284c7",
+        "line-color": "#22d3ee",
         "line-opacity": 0.95,
-        "line-width": 3.5,
+        "line-width": 4,
       },
     });
   }
@@ -146,26 +153,44 @@ function addOrUpdateRouteLine(map: maplibregl.Map, points: MapPoint[]) {
   return true;
 }
 
-function createMapLibreMarkerElement(point: MapPoint) {
+function createMapLibreMarkerElement(point: MapPoint, isSelected: boolean) {
   const element = document.createElement("button");
   element.type = "button";
   element.textContent = point.label;
   element.title = point.title;
+  element.setAttribute("aria-label", `Select ${point.title}`);
   element.style.display = "flex";
-  element.style.minWidth = "2.25rem";
-  element.style.height = "2.25rem";
+  element.style.minWidth = isSelected ? "2.75rem" : "2.1rem";
+  element.style.height = isSelected ? "2.75rem" : "2.1rem";
   element.style.alignItems = "center";
   element.style.justifyContent = "center";
-  element.style.borderRadius = "0.5rem";
-  element.style.border = "2px solid white";
-  element.style.background = "linear-gradient(135deg, #0f172a, #0369a1)";
+  element.style.borderRadius = "9999px";
+  element.style.border = isSelected ? "3px solid #a5f3fc" : "2px solid rgba(255,255,255,0.9)";
+  element.style.background = isSelected ? "linear-gradient(135deg, #06b6d4, #0891b2 58%, #0f172a)" : "linear-gradient(135deg, #020617, #0f172a 62%, #155e75)";
   element.style.color = "white";
-  element.style.fontSize = "0.75rem";
-  element.style.fontWeight = "800";
-  element.style.boxShadow = "0 18px 35px rgb(2 6 23 / 0.35)";
+  element.style.fontSize = isSelected ? "0.9rem" : "0.78rem";
+  element.style.fontWeight = "900";
+  element.style.boxShadow = isSelected ? "0 0 0 7px rgba(34,211,238,0.18), 0 18px 42px rgba(34,211,238,0.36)" : "0 14px 30px rgb(2 6 23 / 0.45)";
   element.style.padding = "0 0.5rem";
   element.style.cursor = "pointer";
+  element.style.willChange = "transform";
   return element;
+}
+
+function createPopupContent(point: MapPoint) {
+  const wrapper = document.createElement("div");
+  wrapper.className = "travelplanio-popup-content";
+
+  const eyebrow = document.createElement("p");
+  eyebrow.className = "travelplanio-popup-eyebrow";
+  eyebrow.textContent = `Stop ${point.label}${point.timeSlot ? ` - ${point.timeSlot}` : ""}`;
+
+  const title = document.createElement("p");
+  title.className = "travelplanio-popup-title";
+  title.textContent = point.title;
+
+  wrapper.append(eyebrow, title);
+  return wrapper;
 }
 
 function hasWebGLSupport() {
@@ -196,12 +221,28 @@ function MapLoadingOverlay({ copy }: { copy: ItineraryCopy }) {
   );
 }
 
-function MapLibreItineraryMap({ points, styleUrl, copy }: { points: MapPoint[]; styleUrl: string | null; copy: ItineraryCopy }) {
+function MapLibreItineraryMap({
+  points,
+  styleUrl,
+  copy,
+  selectedActivityId,
+  onSelectActivity,
+  onClearSelection,
+}: {
+  points: MapPoint[];
+  styleUrl: string | null;
+  copy: ItineraryCopy;
+  selectedActivityId: string | null;
+  onSelectActivity: (activityId: string) => void;
+  onClearSelection: () => void;
+}) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markersRef = useRef<maplibregl.Marker[]>([]);
+  const markerByActivityRef = useRef<Map<string, maplibregl.Marker>>(new Map());
   const pointsRef = useRef(points);
   const styleUrlRef = useRef(styleUrl);
+  const onClearSelectionRef = useRef(onClearSelection);
   const [notice, setNotice] = useState<string | null>(null);
   const [mapReadyVersion, setMapReadyVersion] = useState(0);
   const [isMapLoaded, setIsMapLoaded] = useState(false);
@@ -209,6 +250,10 @@ function MapLibreItineraryMap({ points, styleUrl, copy }: { points: MapPoint[]; 
   useEffect(() => {
     pointsRef.current = points;
   }, [points]);
+
+  useEffect(() => {
+    onClearSelectionRef.current = onClearSelection;
+  }, [onClearSelection]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -258,7 +303,10 @@ function MapLibreItineraryMap({ points, styleUrl, copy }: { points: MapPoint[]; 
       if (sizes.container && (sizes.container.width === 0 || sizes.container.height === 0)) {
         setNotice(zeroSizeNotice);
       } else {
-        setNotice((currentNotice) => (currentNotice === zeroSizeNotice ? null : currentNotice));
+        setNotice((currentNotice) => (isZeroSizeMapNotice(currentNotice) ? null : currentNotice));
+        if (map.loaded() || map.isStyleLoaded()) {
+          setIsMapLoaded(true);
+        }
       }
     };
 
@@ -268,7 +316,7 @@ function MapLibreItineraryMap({ points, styleUrl, copy }: { points: MapPoint[]; 
     };
 
     const markMapReady = () => {
-      setNotice((currentNotice) => (currentNotice === zeroSizeNotice ? null : currentNotice));
+      setNotice((currentNotice) => (isZeroSizeMapNotice(currentNotice) ? null : currentNotice));
       setIsMapLoaded(true);
       setMapReadyVersion((version) => version + 1);
       scheduleResize();
@@ -278,6 +326,8 @@ function MapLibreItineraryMap({ points, styleUrl, copy }: { points: MapPoint[]; 
       if (cancelled || mapRef.current || !hasUsableSize(container)) {
         return false;
       }
+
+      setNotice((currentNotice) => (isZeroSizeMapNotice(currentNotice) ? null : currentNotice));
 
       const initialStyleUrl = styleUrlRef.current;
 
@@ -322,6 +372,8 @@ function MapLibreItineraryMap({ points, styleUrl, copy }: { points: MapPoint[]; 
         setNotice(diagnostic);
         console.error("[Travelplanio map] MapLibre error", { message, styleUrl: styleUrlRef.current, error: event.error, sizes: getMapElementSizes(container) });
       });
+
+      map.on("click", () => onClearSelectionRef.current());
 
       scheduleResize();
       return true;
@@ -386,61 +438,104 @@ function MapLibreItineraryMap({ points, styleUrl, copy }: { points: MapPoint[]; 
 
     markersRef.current.forEach((marker) => marker.remove());
     markersRef.current = [];
+    markerByActivityRef.current.clear();
 
     points.forEach((point) => {
-      const marker = new maplibregl.Marker({ element: createMapLibreMarkerElement(point), anchor: "center" })
+      const marker = new maplibregl.Marker({ element: createMapLibreMarkerElement(point, point.activityId === selectedActivityId), anchor: "center" })
         .setLngLat([point.longitude, point.latitude])
-        .setPopup(new maplibregl.Popup({ offset: 18 }).setText(point.popupTitle))
+        .setPopup(new maplibregl.Popup({ offset: 18, className: "travelplanio-map-popup", closeButton: false }).setDOMContent(createPopupContent(point)))
         .addTo(map);
+      marker.getElement().addEventListener("click", (event) => {
+        event.stopPropagation();
+        onSelectActivity(point.activityId);
+      });
       markersRef.current.push(marker);
+      markerByActivityRef.current.set(point.activityId, marker);
     });
 
     if (map.isStyleLoaded()) {
       addOrUpdateRouteLine(map, points);
       fitMapLibreToPoints(map, points);
     }
-  }, [mapReadyVersion, points]);
+  }, [mapReadyVersion, onSelectActivity, points, selectedActivityId]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const selectedPoint = points.find((point) => point.activityId === selectedActivityId);
+    const selectedMarker = selectedActivityId ? markerByActivityRef.current.get(selectedActivityId) : null;
+
+    if (!map) {
+      return;
+    }
+
+    if (!selectedPoint) {
+      markersRef.current.forEach((marker) => marker.getPopup()?.remove());
+      return;
+    }
+
+    map.flyTo({ center: [selectedPoint.longitude, selectedPoint.latitude], zoom: Math.max(map.getZoom(), 13), essential: true });
+    selectedMarker?.getPopup()?.addTo(map);
+  }, [points, selectedActivityId]);
 
   return (
     <>
       <div ref={containerRef} className="absolute inset-0 h-full w-full bg-slate-950" />
+      <style>{`
+        .travelplanio-map-popup .maplibregl-popup-content {
+          background: rgba(2, 6, 23, 0.94);
+          border: 1px solid rgba(255, 255, 255, 0.14);
+          border-radius: 14px;
+          box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+          color: #ffffff;
+          padding: 0;
+          overflow: hidden;
+          backdrop-filter: blur(14px);
+        }
+        .travelplanio-map-popup .maplibregl-popup-tip {
+          border-top-color: rgba(2, 6, 23, 0.94);
+          border-bottom-color: rgba(2, 6, 23, 0.94);
+        }
+        .travelplanio-popup-content {
+          max-width: 220px;
+          padding: 12px 14px;
+        }
+        .travelplanio-popup-eyebrow {
+          margin: 0 0 4px;
+          color: #22d3ee;
+          font-size: 11px;
+          font-weight: 700;
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+        }
+        .travelplanio-popup-title {
+          margin: 0;
+          color: #ffffff;
+          font-size: 13px;
+          font-weight: 750;
+          line-height: 1.35;
+        }
+      `}</style>
       {!isMapLoaded ? <MapLoadingOverlay copy={copy} /> : null}
       {notice ? <div className="absolute inset-x-4 top-4 z-10 rounded-lg border bg-background/90 p-3 text-xs text-muted-foreground shadow-lg">{notice}</div> : null}
     </>
   );
 }
 
-export function ItineraryMap({ itinerary }: ItineraryMapProps) {
+export function ItineraryMap({ points, selectedActivityId, onSelectActivity, onClearSelection, emptyLabel }: ItineraryMapProps) {
   const configuredProvider = process.env.NEXT_PUBLIC_MAP_PROVIDER?.trim().toLowerCase();
   const styleUrl = resolveMapTilerStyleUrl();
   const copy = getDictionary("en").itinerary;
-  const points = useMemo(
-    () => {
-      const mappableActivities = [...itinerary.days]
-        .sort((a, b) => a.sort_order - b.sort_order || a.day_number - b.day_number)
-        .flatMap((day) =>
-          [...day.activities]
-            .sort((a, b) => a.sort_order - b.sort_order)
-            .filter((activity) => isValidMapPoint(activity.latitude, activity.longitude))
-            .map((activity, stopIndex) => ({ activity, day, stopIndex })),
-        );
-
-      return mappableActivities.map(({ activity, day, stopIndex }, index) => ({
-        id: activity.id,
-        label: String(index + 1),
-        title: activity.title,
-        popupTitle: `${copy.day} ${day.day_number} - ${copy.stop} ${stopIndex + 1}\n${activity.title}`,
-        longitude: activity.longitude as number,
-        latitude: activity.latitude as number,
-      }));
-    },
-    [copy.day, copy.stop, itinerary.days],
-  );
 
   return (
-    <div className="relative h-[520px] min-h-[520px] overflow-hidden rounded-lg border bg-muted lg:sticky lg:top-24 lg:h-[calc(100vh-7rem)]">
-      {configuredProvider === "leaflet" ? <LeafletItineraryMap points={points} fallbackLabel={copy.leafletFallback} pinsLabel={copy.pins} fallbackReason={copy.mapProviderLeaflet} /> : <MapLibreItineraryMap points={points} styleUrl={styleUrl} copy={copy} />}
-      {!points.length ? <div className="absolute inset-x-4 bottom-4 rounded-lg border bg-background/90 p-4 text-sm text-muted-foreground shadow-lg">{copy.noCoordinates}</div> : null}
+    <div className="relative h-full min-h-[360px] overflow-hidden rounded-none border-0 bg-muted lg:h-full">
+      {configuredProvider === "leaflet" ? (
+        <LeafletItineraryMap points={points} selectedActivityId={selectedActivityId} onSelectActivity={onSelectActivity} onClearSelection={onClearSelection} fallbackLabel={copy.leafletFallback} pinsLabel={copy.pins} fallbackReason={copy.mapProviderLeaflet} />
+      ) : (
+        <MapLibreItineraryMap points={points} selectedActivityId={selectedActivityId} onSelectActivity={onSelectActivity} onClearSelection={onClearSelection} styleUrl={styleUrl} copy={copy} />
+      )}
+      {!points.length ? <div className="absolute inset-x-4 bottom-4 rounded-lg border bg-background/90 p-4 text-sm text-muted-foreground shadow-lg">{emptyLabel ?? copy.noCoordinates}</div> : null}
     </div>
   );
 }
+
+export { isValidMapPoint };

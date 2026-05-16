@@ -14,6 +14,7 @@ type PublicHeaderClientProps = {
   profile?: {
     username?: string | null;
     display_name?: string | null;
+    email?: string | null;
   } | null;
 };
 
@@ -49,7 +50,12 @@ export function PublicHeaderClient({ showAnchors = false, isAuthenticated, profi
 
           <div className="hidden items-center gap-3 md:flex">
             {isAuthenticated ? (
-              <AccountControls profile={profile} />
+              <>
+                <Button asChild size="sm" className="bg-primary text-primary-foreground transition-all duration-200 hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/25">
+                  <Link href="/app">Dashboard</Link>
+                </Button>
+                <AccountControls profile={profile} />
+              </>
             ) : (
               <>
                 <AuthModalTrigger mode="login" variant="ghost" size="sm" className="text-muted-foreground transition-all duration-200 hover:bg-secondary/80 hover:text-foreground">
@@ -81,13 +87,13 @@ export function PublicHeaderClient({ showAnchors = false, isAuthenticated, profi
                 {isAuthenticated ? (
                   <>
                     <div className="flex items-center justify-between gap-3">
+                      <Button asChild size="sm" className="bg-primary text-primary-foreground">
+                        <Link href="/app" onClick={() => setMobileMenuOpen(false)}>
+                          Dashboard
+                        </Link>
+                      </Button>
                       <AccountControls profile={profile} />
                     </div>
-                    <Link href="/app" onClick={() => setMobileMenuOpen(false)}>
-                      <Button size="sm" className="w-full bg-primary text-primary-foreground">
-                        Dashboard
-                      </Button>
-                    </Link>
                   </>
                 ) : (
                   <>

@@ -10,20 +10,23 @@ Travelplanio stores user profiles and itineraries in Supabase Postgres, with Sup
 - Signed-out visitors must sign up or sign in before itinerary generation writes data.
 - Pending public creation form data is carried through the auth modal so generation can resume after successful authentication.
 - Users can set a username and display name during onboarding or profile creation.
-- Users can open an authenticated profile page to view and update username and display name.
+- Users can open an authenticated account settings page to view and update username and display name in the Profile section.
 - Users can view their own saved itineraries.
 - Users can favorite and unfavorite their own saved itineraries with immediate optimistic feedback while the server action persists the change.
 - Users can delete their own saved itineraries from the dashboard with immediate optimistic removal while the server action persists the deletion.
 - Users can favorite and unfavorite their own itinerary from the trip-detail view with immediate optimistic feedback.
 - Users can delete their own itinerary from the trip-detail view after confirmation and are redirected to the dashboard.
 - Users can edit only itineraries they own.
+- Users can edit their own trip title, day information, and activity information from the owner itinerary workspace.
+- Users can add, delete, and reorder owned itinerary days and activities within enforced limits.
 - Users can enable or disable public sharing for an itinerary.
 - Anyone can view an itinerary only when its public sharing toggle is enabled.
 - Public viewers cannot edit, reorder, delete, or add itinerary content.
-- Signed-in users on public pages see settings and user controls instead of login and get-started calls to action.
-- Signed-in users can open a user menu whose first option is Dashboard and second option is View Profile.
-- Settings remain available from a gear icon instead of appearing as a duplicate user-menu option.
-- Users may see v0-style account, settings, subscription, notification, and duplicate-trip controls before those features persist data.
+- Public viewers use the same improved itinerary workspace layout, but owner-only edit, favorite, delete, and share-visibility controls are hidden.
+- Signed-in users on public pages see a standalone Dashboard button and an avatar account menu instead of login and get-started calls to action.
+- Signed-in users can open an avatar account menu with identity, Dashboard, Account settings, Subscription, Help Center, and Sign out.
+- Global settings gear controls are not shown in public or authenticated navigation; account settings are accessed through the avatar menu.
+- Users may see v0-style subscription, notification, and support sections as clearly marked non-mutating placeholders until those features persist data.
 
 ## Database Schema
 
@@ -31,6 +34,7 @@ Travelplanio stores user profiles and itineraries in Supabase Postgres, with Sup
 - `itineraries`: top-level itinerary records with owner, destination, dates, locale, title, favorite state, share state, and generation metadata.
 - `itinerary_days`: day records belonging to itineraries with date, day number, summary, and ordering metadata.
 - `activities`: itinerary entries belonging to days with type, title, description, timing, place data, coordinates, provider metadata, and sort order.
+- `activity_place_images`: normalized activity image metadata with provider references, dimensions, attribution, fetch timing, and itinerary/activity ownership links.
 - `ai_generations`: optional audit records for generation status, model, prompt version, validation errors, and itinerary linkage.
 
 ## Recommended Tables
@@ -119,6 +123,7 @@ ai_generations (
 - `itinerary_days`: anyone can select days for public itineraries.
 - `activities`: owners can manage activities through the parent itinerary.
 - `activities`: anyone can select activities for public itineraries.
+- `activity_place_images`: owners can read and manage image metadata through the parent itinerary; anyone can read image metadata only for public itineraries.
 - `ai_generations`: users can insert and read only their own generation records.
 - No policy grants public insert, update, or delete permissions.
 - Server-side code never depends on client-supplied owner IDs for authorization.
@@ -127,11 +132,13 @@ ai_generations (
 
 - Public sharing uses the canonical itinerary page and an `is_public` toggle; no separate public token or alternate URL strategy is required for MVP.
 - Owner views can be editable; public views are read-only.
+- Owner itinerary pages can expose a view/edit mode switch, but public shared pages always render as read-only.
+- Owner edit server actions enforce max 7 days, min 1 day, and max 8 activities per day.
 - Sensitive API keys remain server-only.
 - Database writes validate ownership and structured data before persistence.
 - Placeholder account and trip controls copied from the v0 UI must not create persistent records or modify user data until their server behavior is implemented.
 - Favorite and delete controls on dashboard and owner trip-detail views are backed by server actions and use optimistic UI updates so the interface does not wait on the network before reflecting the requested change.
-- Subscription and billing controls are visual placeholders only in the first version.
+- Subscription, notification, security, and help controls inside Account settings are visual placeholders only in the first version unless backed by a real implementation.
 
 ## Related Specs
 
@@ -145,4 +152,5 @@ ai_generations (
 - Planned: `supabase/migrations/`
 - Planned: `app/login/`
 - Planned: `app/signup/`
-- Planned: `app/app/profile/`
+- Planned: `app/app/settings/`
+- Compatibility: `app/app/profile/` redirects to the canonical Account settings page.

@@ -157,6 +157,7 @@ export async function updateProfileAction(_state: AuthActionState, formData: For
   }
 
   revalidatePath("/app");
+  revalidatePath("/app/settings");
   revalidatePath("/app/profile");
 
   return { message: getDictionary("en").auth.profileUpdated };
