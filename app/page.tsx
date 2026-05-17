@@ -31,7 +31,7 @@ export function generateMetadata(): Metadata {
 
 export default function LandingPage() {
   return (
-    <div className="min-h-screen bg-background">
+    <div id="top" className="min-h-screen bg-background">
       <PublicHeader showAnchors />
       <main>
         <Hero />

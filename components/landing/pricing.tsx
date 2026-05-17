@@ -2,37 +2,86 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Check, Sparkles } from "lucide-react";
+import { Check, Minus, Sparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
-const plans = [
+const pricingCtaHref = "/new" as const;
+
+type PricingFeature = {
+  text: string;
+  unavailable?: boolean;
+};
+
+type PricingPlan = {
+  name: string;
+  badge: string | null;
+  price: string;
+  secondaryPrice: string;
+  description: string;
+  features: PricingFeature[];
+  cta: string;
+  emphasis: "standard" | "primary" | "premium";
+  href: typeof pricingCtaHref;
+};
+
+const plans: PricingPlan[] = [
   {
     name: "Free",
+    badge: null,
     price: "$0",
-    period: "forever",
-    description: "Perfect for casual travelers",
-    features: ["3 trip plans per month", "Basic AI itinerary generation", "Community support", "Export to PDF"],
-    cta: "Get Started",
-    popular: false,
+    secondaryPrice: "Free forever",
+    description: "Try Travelplanio with one AI-generated trip.",
+    features: [
+      { text: "Up to 2 basic trips" },
+      { text: "Up to 3 days/trip" },
+      { text: "Generate 1 AI trip/month" },
+      { text: "3 smart AI edits/month" },
+      { text: "Read-only sharing" },
+      { text: "No collaborative editing", unavailable: true },
+      { text: "No full trip recreation", unavailable: true },
+    ],
+    cta: "Start planning",
+    emphasis: "standard",
+    href: pricingCtaHref,
+  },
+  {
+    name: "Trip Pass",
+    badge: "Most popular",
+    price: "$4.99",
+    secondaryPrice: "One-time per trip",
+    description: "Unlock premium tools for one specific trip.",
+    features: [
+      { text: "Unlock 1 premium trip" },
+      { text: "Up to 14 days" },
+      { text: "Generate 1 AI trip" },
+      { text: "30 smart AI edits" },
+      { text: "Read-only sharing" },
+      { text: "Collaborative editing" },
+      { text: "1 full trip recreation" },
+    ],
+    cta: "Unlock one trip",
+    emphasis: "primary",
+    href: pricingCtaHref,
   },
   {
     name: "Pro",
-    price: "$12",
-    period: "per month",
-    description: "For frequent travelers",
-    features: ["Unlimited trip plans", "Advanced AI with local insights", "Collaborative planning", "Offline access", "Priority support", "Custom branding for shared trips"],
-    cta: "Start Free Trial",
-    popular: true,
-  },
-  {
-    name: "Team",
-    price: "$29",
-    period: "per month",
-    description: "For travel groups & agencies",
-    features: ["Everything in Pro", "Up to 10 team members", "Shared trip library", "Analytics dashboard", "API access", "Dedicated account manager"],
-    cta: "Contact Sales",
-    popular: false,
+    badge: "Best for multiple trips",
+    price: "$39.99/year",
+    secondaryPrice: "or $4.99/month",
+    description: "For frequent travelers planning multiple trips.",
+    features: [
+      { text: "Up to 20 premium trips" },
+      { text: "Up to 21 days/trip" },
+      { text: "Generate 10 AI trips/month" },
+      { text: "100 smart AI edits/month" },
+      { text: "Read-only sharing" },
+      { text: "Collaborative editing" },
+      { text: "5 full trip recreations/month" },
+    ],
+    cta: "Go Pro",
+    emphasis: "premium",
+    href: pricingCtaHref,
   },
 ];
 
@@ -44,8 +93,8 @@ export function Pricing() {
       <div className="mx-auto max-w-7xl">
         <div className="mb-16 text-center">
           <p className="mb-3 text-sm font-medium text-primary">Pricing</p>
-          <h2 className="text-balance mb-4 text-3xl font-bold text-foreground sm:text-4xl md:text-5xl">Simple, transparent pricing</h2>
-          <p className="mx-auto max-w-2xl text-lg text-muted-foreground">Start for free, upgrade when you need more. No hidden fees.</p>
+          <h2 className="text-balance mb-4 text-3xl font-bold text-foreground sm:text-4xl md:text-5xl">Simple pricing for smarter trip planning</h2>
+          <p className="mx-auto max-w-2xl text-lg text-muted-foreground">Start free, unlock one trip, or plan more with Pro.</p>
         </div>
 
         <div className="mx-auto grid max-w-5xl grid-cols-1 gap-8 md:grid-cols-3">
@@ -55,14 +104,18 @@ export function Pricing() {
               onMouseEnter={() => setHoveredPlan(index)}
               onMouseLeave={() => setHoveredPlan(null)}
               className={`relative flex cursor-pointer flex-col rounded-2xl border p-8 transition-all duration-500 ${
-                plan.popular ? "scale-105 border-primary bg-card shadow-lg shadow-primary/10 hover:shadow-xl hover:shadow-primary/20" : "border-border bg-card hover:border-primary/50 hover:shadow-lg hover:shadow-primary/5"
+                plan.emphasis === "primary"
+                  ? "border-primary bg-card shadow-xl shadow-primary/15 hover:shadow-2xl hover:shadow-primary/25 md:-translate-y-3"
+                  : plan.emphasis === "premium"
+                    ? "border-primary/35 bg-card shadow-lg shadow-primary/5 hover:border-primary/60 hover:shadow-xl hover:shadow-primary/10"
+                    : "border-border bg-card hover:border-primary/50 hover:shadow-lg hover:shadow-primary/5"
               } ${hoveredPlan === index ? "hover-lift" : ""}`}
             >
-              {plan.popular ? (
+              {plan.badge ? (
                 <div className="absolute -top-4 left-1/2 -translate-x-1/2">
-                  <span className="animate-pulse-glow flex items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-medium text-primary-foreground shadow-lg">
+                  <span className={`flex min-w-max items-center gap-1.5 whitespace-nowrap rounded-full px-5 py-1.5 text-xs font-medium shadow-lg ${plan.emphasis === "primary" ? "animate-pulse-glow bg-primary text-primary-foreground" : "border border-primary/25 bg-background text-primary"}`}>
                     <Sparkles className="h-3 w-3" />
-                    Most Popular
+                    {plan.badge}
                   </span>
                 </div>
               ) : null}
@@ -73,30 +126,30 @@ export function Pricing() {
               </div>
 
               <div className="mb-6">
-                <span className={`text-4xl font-bold transition-all duration-300 ${hoveredPlan === index ? "inline-block scale-105 text-primary" : "text-card-foreground"}`}>{plan.price}</span>
-                <span className="text-muted-foreground">/{plan.period}</span>
+                <span className={`text-4xl font-bold transition-all duration-300 ${hoveredPlan === index || plan.emphasis === "primary" ? "inline-block scale-105 text-primary" : "text-card-foreground"}`}>{plan.price}</span>
+                {plan.secondaryPrice ? <p className="mt-1 text-sm text-muted-foreground">{plan.secondaryPrice}</p> : null}
               </div>
 
-              <ul className="mb-8 flex-grow space-y-3">
+              <ul className="mb-8 flex-grow divide-y divide-border/70">
                 {plan.features.map((feature, featureIndex) => (
-                  <li key={featureIndex} className="group/item flex items-start gap-3">
-                    <div className={`rounded-full p-0.5 transition-all duration-300 ${hoveredPlan === index ? "bg-primary/20" : ""}`}>
-                      <Check className={`h-4 w-4 shrink-0 text-primary transition-transform duration-300 ${hoveredPlan === index ? "scale-110" : ""}`} />
+                  <li key={featureIndex} className="group/item flex min-h-10 items-center gap-3 py-2.5">
+                    <div className={`rounded-full p-0.5 transition-all duration-300 ${hoveredPlan === index && !feature.unavailable ? "bg-primary/20" : ""}`}>
+                      {feature.unavailable ? (
+                        <Minus className="h-4 w-4 shrink-0 text-muted-foreground/70" aria-hidden="true" />
+                      ) : (
+                        <Check className={`h-4 w-4 shrink-0 text-primary transition-transform duration-300 ${hoveredPlan === index ? "scale-110" : ""}`} aria-hidden="true" />
+                      )}
                     </div>
-                    <span className="text-sm text-muted-foreground transition-colors group-hover/item:text-foreground">{feature}</span>
+                    <span className={`text-sm transition-colors group-hover/item:text-foreground ${feature.unavailable ? "text-muted-foreground/70" : "text-muted-foreground"}`}>{feature.text}</span>
                   </li>
                 ))}
               </ul>
 
-              {plan.name === "Free" ? (
-                <Button asChild className={`btn-bounce w-full transition-all duration-300 ${plan.popular ? "bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/25" : "bg-secondary text-secondary-foreground hover:bg-primary hover:text-primary-foreground"}`} size="lg">
-                  <Link href="/new">{plan.cta}</Link>
-                </Button>
-              ) : (
-                <Button asChild className={`btn-bounce w-full transition-all duration-300 ${plan.popular ? "bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/25" : "bg-secondary text-secondary-foreground hover:bg-primary hover:text-primary-foreground"}`} size="lg">
-                  <Link href="/app">{plan.cta}</Link>
-                </Button>
-              )}
+              <Button asChild className={`btn-bounce w-full transition-all duration-300 ${plan.emphasis === "primary" ? "bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/25" : "border border-primary/35 bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground hover:shadow-lg hover:shadow-primary/15"}`} size="lg">
+                <Link href={plan.href} aria-label={`${plan.cta} with ${plan.name}`}>
+                  {plan.cta}
+                </Link>
+              </Button>
             </div>
           ))}
         </div>

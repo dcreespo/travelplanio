@@ -52,7 +52,8 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 - Collaborative editing.
 - Real-time multiplayer presence.
 - Offline mode.
-- Payments or subscriptions.
+- Payments or subscriptions backend implementation.
+- Landing pricing display shows the intended Free, Trip Pass, and Pro model before checkout is implemented.
 - Duplicate-trip behavior, account settings, notification preferences, subscription management, and public trip exploration.
 - Native mobile apps.
 - User-selectable map styles such as satellite, outdoor, or watercolor.

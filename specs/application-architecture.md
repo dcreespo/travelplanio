@@ -66,7 +66,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - `ShareToggle`: owner-only public sharing control.
 - `ReadonlyBanner`: public view indicator for non-owner visitors.
 - `DefaultTravelImage`: local placeholder image used anywhere the v0 UI expects dynamic trip or activity imagery before real image enrichment exists.
-- `PlaceImage`: shared place photo renderer that uses access-checked server routes for Google Places Photos and falls back to `DefaultTravelImage`.
+- `PlaceImage`: shared place photo renderer that uses access-checked server routes for Google Places Photos, reserves image space with a dark skeleton shimmer while loading, fades loaded images in, and falls back to `DefaultTravelImage` if provider media fails.
 - `UserMenu` / `AccountControls`: authenticated avatar dropdown with identity, Dashboard, Account settings, Subscription, Help Center, and Sign out. It is the only global account/settings entry point; page-specific trip actions stay near the itinerary header.
 
 ## AI Generation Flow

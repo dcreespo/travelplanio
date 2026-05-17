@@ -47,6 +47,7 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Users see the v0 trip layout adapted to real saved itinerary data.
 - Dashboard trip cards and the create-new-trip card use a compact matched height to reduce empty space while keeping grid alignment.
 - Users see Google Places photos for mapped trip and activity image slots when available, with Google attribution preserved and local default travel imagery as the fallback.
+- Place and trip image areas remain reserved while loading, show a dark branded skeleton instead of a black gap, and fade loaded images in smoothly.
 - Users may see v0-style controls such as duplicate trip and overflow menus before those actions persist data.
 
 ## AI Generation Requirements

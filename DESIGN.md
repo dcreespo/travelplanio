@@ -39,6 +39,7 @@ Travelplanio should now follow the v0 redesign as the primary UI direction: visu
 
 - Use the v0 color palette, spacing rhythm, card styling, icon language, and motion patterns as the baseline.
 - Use Google Places photos for mapped trip and activity imagery when available, preserving attribution, with local default travel imagery as the fallback.
+- Use a dark branded skeleton shimmer while place and trip images load, then fade the real image in smoothly.
 - Avoid remote placeholder image dependencies in production UI unless a real image provider has been intentionally added.
 - Keep focus states visible and controls reachable by keyboard.
 - Use lucide icons for navigation, trip actions, settings, user menu, and compact controls.
@@ -65,6 +66,7 @@ Travelplanio should now follow the v0 redesign as the primary UI direction: visu
   - Signed-out planning calls to action link to `/new` so visitors can enter destination and dates before authenticating.
   - Login opens a simple auth modal without leaving the landing page.
   - Signed-in users see a Dashboard button and avatar account menu instead of login and get started.
+  - Pricing shows three intended plans: Free ($0), Trip Pass ($6.99 one-time per trip), and Pro ($39.99/year with a $4.99/month option). Trip Pass is the primary highlighted offer, and paid CTAs are non-mutating until checkout exists.
 - Auth pages:
   - Keep real Supabase auth flows.
   - Use a simple modal for public login and signup.

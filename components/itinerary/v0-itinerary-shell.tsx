@@ -232,6 +232,7 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
   const [optimisticFavorite, setOptimisticFavorite] = useOptimistic(itinerary.is_favorite, (_current, next: boolean) => next);
   const [optimisticDeleting, setOptimisticDeleting] = useOptimistic(false, (_current, next: boolean) => next);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const itineraryScrollRef = useRef<HTMLDivElement | null>(null);
   const pendingActiveDayNumberRef = useRef<number | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
 
@@ -323,7 +324,18 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
     }
 
     setSelectedActivityId(activityId);
-    cardRefs.current[activityId]?.scrollIntoView({ behavior: "smooth", block: "center" });
+    const scrollContainer = itineraryScrollRef.current;
+    const card = cardRefs.current[activityId];
+    if (!scrollContainer || !card) return;
+
+    const containerRect = scrollContainer.getBoundingClientRect();
+    const cardRect = card.getBoundingClientRect();
+    const targetTop = scrollContainer.scrollTop + cardRect.top - containerRect.top - 24;
+
+    scrollContainer.scrollTo({
+      top: Math.max(0, targetTop),
+      behavior: "smooth",
+    });
   }
 
   function handleCopyLink(url?: string) {
@@ -706,7 +718,7 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
             </div>
           </div>
 
-          <div className={cn("min-h-0 flex-1 overflow-y-auto", mobileView === "map" ? "hidden lg:block" : "block")} onClick={() => setSelectedActivityId(null)}>
+          <div ref={itineraryScrollRef} className={cn("min-h-0 flex-1 overflow-y-auto", mobileView === "map" ? "hidden lg:block" : "block")} onClick={() => setSelectedActivityId(null)}>
             <div className="space-y-4 px-4 py-6 sm:px-8">
               <section className="rounded-2xl border border-border bg-card/80 p-4 shadow-lg shadow-black/10">
                 <div className="flex min-w-0 items-start justify-between gap-3">

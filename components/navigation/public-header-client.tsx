@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { MapPin, Menu, X } from "lucide-react";
-import { useState } from "react";
+import { type MouseEvent, useState } from "react";
 
 import { AuthModalTrigger } from "@/components/auth/auth-modal";
 import { AccountControls } from "@/components/navigation/account-controls";
@@ -26,12 +26,21 @@ const navItems = [
 
 export function PublicHeaderClient({ showAnchors = false, isAuthenticated, profile }: PublicHeaderClientProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const scrollToLandingTop = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!showAnchors) {
+      return;
+    }
+
+    event.preventDefault();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.history.replaceState(null, "", window.location.pathname);
+  };
 
   return (
     <header className="fixed left-0 right-0 top-0 z-50 border-b border-border bg-background/80 backdrop-blur-md">
       <nav className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="flex h-16 items-center justify-between">
-          <Link href="/" className="group flex items-center gap-2">
+          <Link href={showAnchors ? "#top" : "/"} className="group flex items-center gap-2" onClick={scrollToLandingTop}>
             <div className="flex size-8 items-center justify-center rounded-lg bg-primary transition-all duration-300 group-hover:scale-110 group-hover:rotate-6 group-hover:shadow-lg group-hover:shadow-primary/30">
               <MapPin className="size-5 text-primary-foreground transition-transform duration-300 group-hover:scale-110" />
             </div>
