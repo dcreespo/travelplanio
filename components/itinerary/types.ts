@@ -21,9 +21,20 @@ export type ItineraryActivity = {
   latitude: number | null;
   longitude: number | null;
   google_place_id?: string | null;
+  provider_payload?: unknown;
   estimated_duration_minutes: number | null;
   sort_order: number;
   image: ActivityPlaceImage | null;
+};
+
+export type ActivityTransferEstimate = {
+  id: string;
+  day_id: string;
+  from_activity_id: string;
+  to_activity_id: string;
+  travel_mode: "walking" | "transit" | "driving";
+  duration_seconds: number;
+  distance_meters: number | null;
 };
 
 export type ItineraryDay = {
@@ -34,6 +45,7 @@ export type ItineraryDay = {
   summary: string | null;
   sort_order: number;
   activities: ItineraryActivity[];
+  transfer_estimates: ActivityTransferEstimate[];
 };
 
 export type ItineraryViewModel = {

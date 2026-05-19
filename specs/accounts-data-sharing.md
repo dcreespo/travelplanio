@@ -17,8 +17,11 @@ Travelplanio stores user profiles and itineraries in Supabase Postgres, with Sup
 - Users can favorite and unfavorite their own itinerary from the trip-detail view with immediate optimistic feedback.
 - Users can delete their own itinerary from the trip-detail view after confirmation and are redirected to the dashboard.
 - Users can edit only itineraries they own.
-- Users can edit their own trip title, day information, and activity information from the owner itinerary workspace.
+- Users can edit their own trip title and day information from the owner itinerary workspace.
+- Users must select a valid Google Places result when adding an activity, and server actions validate that selection before persistence.
+- Activity detail fields are provider-backed in the first version and are not manually editable after creation.
 - Users can add, delete, and reorder owned itinerary days and activities within enforced limits.
+- Users can add Google Places POIs from the owner itinerary map to owned itinerary days, with the same ownership and max 8 activities/day enforcement as manual activity creation.
 - Users can enable or disable public sharing for an itinerary.
 - Anyone can view an itinerary only when its public sharing toggle is enabled.
 - Public viewers cannot edit, reorder, delete, or add itinerary content.
@@ -35,6 +38,7 @@ Travelplanio stores user profiles and itineraries in Supabase Postgres, with Sup
 - `itinerary_days`: day records belonging to itineraries with date, day number, summary, and ordering metadata.
 - `activities`: itinerary entries belonging to days with type, title, description, timing, place data, coordinates, provider metadata, and sort order.
 - `activity_place_images`: normalized activity image metadata with provider references, dimensions, attribution, fetch timing, and itinerary/activity ownership links.
+- `activity_transfer_estimates`: cached Google route estimates between consecutive activities for an itinerary day.
 - `ai_generations`: optional audit records for generation status, model, prompt version, validation errors, and itinerary linkage.
 
 ## Recommended Tables
@@ -132,8 +136,10 @@ ai_generations (
 
 - Public sharing uses the canonical itinerary page and an `is_public` toggle; no separate public token or alternate URL strategy is required for MVP.
 - Owner views can be editable; public views are read-only.
-- Owner itinerary pages can expose a view/edit mode switch, but public shared pages always render as read-only.
+- Owner itinerary pages expose contextual owner controls in the normal workspace, while public shared pages always render as read-only.
 - Owner edit server actions enforce max 7 days, min 1 day, and max 8 activities per day.
+- Owner activity add server actions validate selected Google Places IDs server-side and persist provider-backed place data instead of trusting free-text place fields.
+- Owner POI add-to-trip actions re-fetch Google Place details server-side and do not trust client-provided POI metadata for persistence.
 - Sensitive API keys remain server-only.
 - Database writes validate ownership and structured data before persistence.
 - Placeholder account and trip controls copied from the v0 UI must not create persistent records or modify user data until their server behavior is implemented.
@@ -153,4 +159,3 @@ ai_generations (
 - Planned: `app/login/`
 - Planned: `app/signup/`
 - Planned: `app/app/settings/`
-- Compatibility: `app/app/profile/` redirects to the canonical Account settings page.

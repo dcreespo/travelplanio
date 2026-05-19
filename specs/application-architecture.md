@@ -15,16 +15,17 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Use Vercel AI SDK with Vercel AI Gateway for AI calls.
 - Use Gemini 3.1 Flash Lite as the configured Gateway model.
 - Use server-side route handlers or server actions for AI generation and database writes.
-- Use Google Places from server-side code for destination autocomplete, selected-place validation, place search, and enrichment.
-- Use MapLibre GL JS client-side for interactive map rendering.
-- Use MapTiler styles for the MapLibre base map, with a single fixed style that fits the v0 UI.
+- Use Google Places from server-side code for destination autocomplete, selected-place validation, manual activity place validation, place search, and enrichment.
+- Use Google Routes from server-side code for cached transfer-time estimates between consecutive itinerary stops.
+- Use Google Maps JavaScript API client-side for interactive itinerary map rendering.
+- Use a single dark Google Maps style that fits the v0 UI.
 
 ## Security Requirements
 
 - Supabase service role keys are never exposed to client code.
 - AI provider credentials and Gateway credentials are never exposed to client code.
 - Google Places API keys are restricted and used server-side for privileged requests where possible.
-- MapTiler public keys can be exposed only through `NEXT_PUBLIC_MAPTILER_KEY`; private service keys are not used in browser code.
+- Google Maps JavaScript API uses a browser-safe, referrer-restricted public key such as `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY`.
 - AI output is validated with Zod before saving.
 - Authenticated routes require a valid Supabase session.
 - Mutating actions verify ownership through Supabase and RLS.
@@ -33,14 +34,16 @@ Travelplanio is a production-oriented Next.js App Router application with server
 
 - `/`: SEO landing page with v0 conversion copy and sign-up calls to action.
 - `/new`: public itinerary creation form for signed-out visitors; signed-in users redirect to `/app/new`.
+- `/demo/rome`: public static read-only example itinerary using the real itinerary workspace, static demo data, and optimized local WebP images in `public/demo/rome/`, with no authentication or Supabase writes required.
 - `/login`: plain fallback login dialog for protected redirects and direct visits.
 - `/signup`: plain fallback sign-up dialog with username and display name collection for protected redirects and direct visits.
 - `/app`: authenticated dashboard with saved itineraries and new generation entry point. It does not expose an Explore tab until public trip exploration has a real implementation.
 - `/app/settings`: authenticated account settings page with Profile, Security, Subscription, Notifications, and Help sections. The Profile section preserves username and display-name editing.
-- `/app/profile`: compatibility route that redirects to `/app/settings`.
 - `/app/new`: itinerary generation form.
 - `/app/itineraries/[id]`: editable owner itinerary view using the v0 trip layout and existing map implementation.
 - `/api/places/autocomplete`: server-side Google Places autocomplete proxy for destination suggestions.
+- `/api/places/pois`: server-side Google Places nearby/text/details proxy for itinerary map POI discovery and selected POI detail cards.
+- `/api/places/photo`: server-side Google Places photo redirect helper for transient POI detail photos.
 - `/itineraries/[id]`: public read-only itinerary view when sharing is enabled.
 - `/favicon.svg`: static favicon asset used by root metadata and excluded from the locale proxy.
 - `/sitemap.xml`: sitemap output.
@@ -49,6 +52,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 ## Main Components
 
 - `LandingHero`: product positioning, value proposition, and primary CTA.
+- Landing demo CTAs link to the public `/demo/rome` example itinerary instead of opening a fake video placeholder.
 - `LandingRoutePreview`: concrete itinerary preview with ordered stops and a visual map panel.
 - `PublicHeader`: shared public navigation with landing anchors, signed-out auth links, and signed-in Dashboard plus avatar account menu.
 - `AppHeader`: shared authenticated navigation for dashboard, trip creation, avatar account menu, and logout.
@@ -58,11 +62,11 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - `AuthForm`: shared sign-up and login form patterns.
 - `ItineraryGenerationForm`: destination and optional date input.
 - `DestinationAutocomplete`: shared destination input with debounced server-side Google Places suggestions and required selected-place state.
+- `ActivityPlaceAutocomplete`: itinerary edit-mode place input with debounced server-side Google Places text-search suggestions scoped to the trip destination and required selected-place state for new or changed activity places.
 - `DatePickerField`: shared custom date picker for optional start and end dates, using hidden ISO date fields for server actions.
 - `GenerationOverlay`: full-screen authenticated itinerary-generation loading experience.
-- `V0ItineraryShell`: premium itinerary workspace with selected-day state, selected-activity state, owner/read-only controls, persisted view/edit mode controls, day tabs, activity timeline, and responsive plan/map switching.
-- `ItineraryMap`: MapLibre map with a fixed MapTiler style, selected-day ordered activity pins, selected-day route line, selected activity highlighting, card/pin callbacks, and the current fallback provider behavior.
-- `LeafletItineraryMap`: selected-day fallback map using the same explicit map point contract when configured.
+- `V0ItineraryShell`: premium itinerary workspace with selected-day state, selected-activity state, contextual owner/read-only controls, day tabs, activity timeline, and responsive plan/map switching.
+- `ItineraryMap`: Google Maps JavaScript API map with a fixed dark style, selected-day ordered activity pins, selected-day route line, selected activity highlighting, native Google POI click handling, card/pin/POI callbacks, and deterministic center-route behavior.
 - `ShareToggle`: owner-only public sharing control.
 - `ReadonlyBanner`: public view indicator for non-owner visitors.
 - `DefaultTravelImage`: local placeholder image used anywhere the v0 UI expects dynamic trip or activity imagery before real image enrichment exists.
@@ -85,19 +89,21 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Server stores itinerary, days, activities, and generation metadata in Supabase.
 - Client renders the saved itinerary from database data, not raw AI output.
 - Image fields in the v0 UI render Google Places Photos when activity photo metadata is available, with local default travel imagery as fallback.
-- Owner edit actions update itinerary title, day metadata, activity metadata, activity ordering, day counts, and activity counts through server actions with ownership checks.
+- Owner actions update itinerary title, day metadata, activity ordering, day counts, and activity counts through server actions with ownership checks. Activity add actions validate selected Google Places IDs server-side and persist place IDs, addresses, coordinates, provider payloads, and photo metadata when available. Activity details are provider-backed and are not manually edited in the first version.
+- Owner POI add-to-trip actions validate the selected Google Place server-side, enforce ownership and day activity limits, append the place as a normal activity, and persist Google Places photo metadata when available.
 
 ## Map and Place Search Strategy
 
 - MVP generation can use AI-provided place candidates, then enrich matches with Google Places.
 - Persist Google Place IDs, display names, addresses, coordinates, and minimal provider metadata.
 - Persist Google Places photo resource names and attribution metadata separately from temporary render URLs.
-- Render persisted coordinates in MapLibre GL JS with MapTiler base styles.
+- Render persisted coordinates in Google Maps JavaScript API with the fixed dark base style.
 - Itinerary map rendering is driven by explicit selected-day map points from the workspace shell, not by all itinerary days internally.
-- Day switching updates map markers, route source data, bounds fitting, and selected activity state.
-- Resolve the fixed map style from `NEXT_PUBLIC_MAPTILER_KEY` or `NEXT_PUBLIC_MAP_STYLE_URL`.
-- The MapLibre instance should not depend on application theme changes because the first version has no user-facing theme switching.
-- MapLibre initialization waits until the map container has non-zero dimensions and resizes with layout changes.
+- Native Google POIs are displayed by the Google Maps base map; selecting a POI uses the server-side POI details route by place ID and does not require viewport polling.
+- Day switching updates map markers, route polylines, bounds fitting, and selected activity state. Manual map panning does not automatically snap back to the route; the workspace exposes an explicit center-route control. Bounds fitting is single-pass and should not create a visible zoom bounce.
+- Consecutive activity transfer estimates are cached in `activity_transfer_estimates` and recomputed after activity add, delete, and reorder operations.
+- The Google Maps instance should not depend on application theme changes because the first version has no user-facing theme switching.
+- Google Maps initialization waits until the map container has non-zero dimensions and retries route fitting when the map becomes visible.
 - If a generated place cannot be confidently matched, save the textual place data and allow later user correction.
 - Phase 2 manual search should reuse the same Google Places server-side integration after an itinerary exists.
 

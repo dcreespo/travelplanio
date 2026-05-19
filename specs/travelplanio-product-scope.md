@@ -25,9 +25,10 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 - Each itinerary day contains two morning activities, one lunch place, two afternoon activities, and one dinner place.
 - AI output is structured JSON and must pass validation before persistence.
 - Users can save generated itineraries.
-- Users can edit, delete, add, and reorder activities within days.
+- Users can add Google Place-backed activities, delete activities, and reorder activities within days. Activity details are provider-backed and not manually edited in the first version.
 - Desktop view shows itinerary/activity panels on the left and an interactive map on the right.
 - Mobile view lets users switch between itinerary and map views.
+- Landing secondary demo CTAs open a public read-only example itinerary instead of fake video behavior.
 - The map uses the existing interactive map implementation with one polished fixed style for the v0 visual design.
 - English is the only supported language in the first version.
 - Primary routes are not locale-prefixed.

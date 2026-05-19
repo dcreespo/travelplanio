@@ -4,9 +4,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { activityTypeSchema, timeSlotSchema } from "@/lib/itinerary/schema";
 import { addDays } from "@/lib/itinerary/dates";
-import { findGooglePlace } from "@/lib/places/google";
+import { recomputeTransferEstimatesForDay } from "@/lib/itinerary/transfers";
+import { findGooglePlace, getGoogleMapPoiDetails, getGooglePlaceDetails, type GooglePlaceDetails } from "@/lib/places/google";
 import { backfillGooglePlacePhotosForItinerary, upsertGooglePlacePhotoForActivity } from "@/lib/places/photo-metadata";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -41,7 +41,7 @@ async function getAuthenticatedUser() {
 
 async function requireOwnedItinerary(itineraryId: string) {
   const { supabase, user } = await getAuthenticatedUser();
-  const { data: itinerary, error } = await supabase.from("itineraries").select("id, owner_id, start_date").eq("id", itineraryId).eq("owner_id", user.id).single();
+  const { data: itinerary, error } = await supabase.from("itineraries").select("id, owner_id, start_date, destination").eq("id", itineraryId).eq("owner_id", user.id).single();
 
   if (error || !itinerary) {
     throw new Error("Itinerary not found or not editable.");
@@ -60,6 +60,90 @@ async function renumberDays(supabase: Awaited<ReturnType<typeof createSupabaseSe
   const { data: days } = await supabase.from("itinerary_days").select("id").eq("itinerary_id", itineraryId).order("sort_order");
 
   await Promise.all((days ?? []).map((day, index) => supabase.from("itinerary_days").update({ day_number: index + 1, sort_order: index }).eq("id", day.id).eq("itinerary_id", itineraryId)));
+}
+
+async function requireGooglePlaceDetails(formData: FormData) {
+  const googlePlaceId = getRequiredString(formData, "googlePlaceId");
+  const place = await getGooglePlaceDetails(googlePlaceId, "en");
+
+  if (!place?.placeId || typeof place.latitude !== "number" || typeof place.longitude !== "number") {
+    throw new Error("Select a valid Google place before saving this activity.");
+  }
+
+  return place;
+}
+
+function activityPlacePatch(place: GooglePlaceDetails) {
+  return {
+    place_name: place.label,
+    address: place.secondaryText,
+    latitude: place.latitude,
+    longitude: place.longitude,
+    google_place_id: place.placeId,
+    provider_payload: place.providerPayload,
+  };
+}
+
+function formatPlaceType(value: string | null | undefined) {
+  return value ? value.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()) : null;
+}
+
+function inferActivityType(types: string[] = []) {
+  return types.some((type) => ["restaurant", "cafe", "bar", "bakery", "meal_takeaway", "meal_delivery"].includes(type)) ? "meal" : "activity";
+}
+
+function inferTimeSlot(activityType: "activity" | "meal") {
+  return activityType === "meal" ? "lunch" : "afternoon";
+}
+
+function activityDefaultsFromGooglePlace(place: GooglePlaceDetails) {
+  const payload = place.providerPayload as { types?: string[] } | null;
+  const types = Array.isArray(payload?.types) ? payload.types : [];
+  const activityType = inferActivityType(types);
+  const primaryType = types.find((type) => !["point_of_interest", "establishment"].includes(type));
+  const title = place.label;
+  const locationText = place.secondaryText ? ` at ${place.secondaryText}` : "";
+
+  return {
+    activity_type: activityType,
+    time_slot: inferTimeSlot(activityType),
+    title,
+    description: `Visit ${title}${locationText}.`,
+    category: formatPlaceType(primaryType),
+    notes: null,
+    estimated_duration_minutes: null,
+  };
+}
+
+function distanceKm(from: { latitude: number; longitude: number }, to: { latitude: number; longitude: number }) {
+  const earthRadiusKm = 6371;
+  const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
+  const fromLat = toRadians(from.latitude);
+  const toLat = toRadians(to.latitude);
+  const deltaLat = toRadians(to.latitude - from.latitude);
+  const deltaLng = toRadians(to.longitude - from.longitude);
+  const haversine = Math.sin(deltaLat / 2) ** 2 + Math.cos(fromLat) * Math.cos(toLat) * Math.sin(deltaLng / 2) ** 2;
+  return 2 * earthRadiusKm * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
+}
+
+async function assertPlaceNearDestination(place: GooglePlaceDetails, destination: string) {
+  if (typeof place.latitude !== "number" || typeof place.longitude !== "number") {
+    throw new Error("Selected place has no coordinates.");
+  }
+
+  const destinationPlace = await findGooglePlace(destination, "en");
+  const destinationLocation = destinationPlace?.location;
+
+  const destinationLatitude = destinationLocation?.latitude;
+  const destinationLongitude = destinationLocation?.longitude;
+
+  if (typeof destinationLatitude !== "number" || typeof destinationLongitude !== "number") {
+    return;
+  }
+
+  if (distanceKm({ latitude: place.latitude, longitude: place.longitude }, { latitude: destinationLatitude, longitude: destinationLongitude }) > 80) {
+    throw new Error("Selected place must be in the trip destination city.");
+  }
 }
 
 export async function updateShareAction(formData: FormData) {
@@ -161,31 +245,6 @@ export async function deleteDayAction(formData: FormData) {
   revalidateItinerary(itineraryId);
 }
 
-export async function updateActivityAction(formData: FormData) {
-  const itineraryId = getRequiredString(formData, "itineraryId");
-  const activityId = getRequiredString(formData, "activityId");
-  const { supabase } = await requireOwnedItinerary(itineraryId);
-  const durationValue = Number.parseInt(String(formData.get("estimatedDurationMinutes") ?? ""), 10);
-
-  await supabase
-    .from("activities")
-    .update({
-      title: getRequiredString(formData, "title"),
-      description: String(formData.get("description") ?? "").trim() || null,
-      category: String(formData.get("category") ?? "").trim() || null,
-      place_name: String(formData.get("placeName") ?? "").trim() || null,
-      address: String(formData.get("address") ?? "").trim() || null,
-      notes: String(formData.get("notes") ?? "").trim() || null,
-      activity_type: activityTypeSchema.parse(String(formData.get("activityType") ?? "activity")),
-      time_slot: timeSlotSchema.parse(String(formData.get("timeSlot") ?? "afternoon")),
-      estimated_duration_minutes: Number.isFinite(durationValue) && durationValue > 0 ? durationValue : null,
-    })
-    .eq("id", activityId)
-    .eq("itinerary_id", itineraryId);
-
-  revalidateItinerary(itineraryId);
-}
-
 export async function deleteActivityAction(formData: FormData) {
   const itineraryId = getRequiredString(formData, "itineraryId");
   const activityId = getRequiredString(formData, "activityId");
@@ -195,6 +254,7 @@ export async function deleteActivityAction(formData: FormData) {
   await supabase.from("activities").delete().eq("id", activityId).eq("itinerary_id", itineraryId);
   if (activity?.day_id) {
     await renumberActivities(supabase, itineraryId, activity.day_id);
+    await recomputeTransferEstimatesForDay(supabase, itineraryId, activity.day_id);
   }
   revalidateItinerary(itineraryId);
 }
@@ -202,10 +262,7 @@ export async function deleteActivityAction(formData: FormData) {
 export async function addActivityAction(formData: FormData) {
   const itineraryId = getRequiredString(formData, "itineraryId");
   const dayId = getRequiredString(formData, "dayId");
-  const activityType = activityTypeSchema.parse(String(formData.get("activityType") ?? "activity"));
-  const timeSlot = timeSlotSchema.parse(String(formData.get("timeSlot") ?? "afternoon"));
-  const { supabase } = await requireOwnedItinerary(itineraryId);
-  const durationValue = Number.parseInt(String(formData.get("estimatedDurationMinutes") ?? ""), 10);
+  const { supabase, itinerary } = await requireOwnedItinerary(itineraryId);
   const { count } = await supabase.from("activities").select("id", { count: "exact", head: true }).eq("itinerary_id", itineraryId).eq("day_id", dayId);
 
   if ((count ?? 0) >= 8) {
@@ -214,22 +271,101 @@ export async function addActivityAction(formData: FormData) {
 
   const { data: existing } = await supabase.from("activities").select("sort_order").eq("day_id", dayId).order("sort_order", { ascending: false }).limit(1);
   const sortOrder = ((existing?.[0]?.sort_order as number | undefined) ?? -1) + 1;
+  const place = await requireGooglePlaceDetails(formData);
+  await assertPlaceNearDestination(place, itinerary.destination);
+  const defaults = activityDefaultsFromGooglePlace(place);
 
-  await supabase.from("activities").insert({
+  const { data: insertedActivity, error } = await supabase.from("activities").insert({
     itinerary_id: itineraryId,
     day_id: dayId,
-    activity_type: activityType,
-    time_slot: timeSlot,
-    title: getRequiredString(formData, "title"),
-    description: String(formData.get("description") ?? "").trim() || null,
-    category: String(formData.get("category") ?? "").trim() || null,
-    place_name: String(formData.get("placeName") ?? "").trim() || null,
-    address: String(formData.get("address") ?? "").trim() || null,
-    notes: String(formData.get("notes") ?? "").trim() || null,
-    estimated_duration_minutes: Number.isFinite(durationValue) && durationValue > 0 ? durationValue : null,
+    ...defaults,
     sort_order: sortOrder,
-  });
+    ...activityPlacePatch(place),
+  }).select("id").single();
 
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  if (insertedActivity?.id) {
+    await upsertGooglePlacePhotoForActivity(supabase, {
+      itineraryId,
+      activityId: insertedActivity.id,
+      googlePlaceId: place.placeId,
+      languageCode: "en",
+    });
+  }
+
+  await recomputeTransferEstimatesForDay(supabase, itineraryId, dayId);
+  revalidateItinerary(itineraryId);
+}
+
+export async function addPoiToTripAction(formData: FormData) {
+  const itineraryId = getRequiredString(formData, "itineraryId");
+  const dayId = getRequiredString(formData, "dayId");
+  const googlePlaceId = getRequiredString(formData, "googlePlaceId");
+  const { supabase, itinerary } = await requireOwnedItinerary(itineraryId);
+  const { count } = await supabase.from("activities").select("id", { count: "exact", head: true }).eq("itinerary_id", itineraryId).eq("day_id", dayId);
+
+  if ((count ?? 0) >= 8) {
+    throw new Error("A day can have at most 8 activities.");
+  }
+
+  const { data: day } = await supabase.from("itinerary_days").select("id").eq("id", dayId).eq("itinerary_id", itineraryId).single();
+
+  if (!day) {
+    throw new Error("Day not found.");
+  }
+
+  const poi = await getGoogleMapPoiDetails(googlePlaceId, "en");
+
+  if (!poi) {
+    throw new Error("Select a valid Google place before adding it to the trip.");
+  }
+
+  const place: GooglePlaceDetails = {
+    placeId: poi.placeId,
+    label: poi.name,
+    secondaryText: poi.address,
+    description: [poi.name, poi.address].filter(Boolean).join(", "),
+    latitude: poi.latitude,
+    longitude: poi.longitude,
+    providerPayload: poi,
+  };
+  await assertPlaceNearDestination(place, itinerary.destination);
+
+  const { data: existing } = await supabase.from("activities").select("sort_order").eq("day_id", dayId).order("sort_order", { ascending: false }).limit(1);
+  const sortOrder = ((existing?.[0]?.sort_order as number | undefined) ?? -1) + 1;
+  const category = poi.types[0]?.replace(/_/g, " ") ?? null;
+  const defaults = activityDefaultsFromGooglePlace(place);
+
+  const { data: insertedActivity, error } = await supabase
+    .from("activities")
+    .insert({
+      itinerary_id: itineraryId,
+      day_id: dayId,
+      ...defaults,
+      category: formatPlaceType(category) ?? defaults.category,
+      sort_order: sortOrder,
+      ...activityPlacePatch(place),
+    })
+    .select("id")
+    .single();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  if (insertedActivity?.id) {
+    await upsertGooglePlacePhotoForActivity(supabase, {
+      itineraryId,
+      activityId: insertedActivity.id,
+      googlePlaceId: poi.placeId,
+      languageCode: "en",
+    });
+  }
+
+  await recomputeTransferEstimatesForDay(supabase, itineraryId, dayId);
   revalidateItinerary(itineraryId);
 }
 
@@ -255,6 +391,7 @@ export async function reorderActivitiesAction(input: z.infer<typeof reorderSchem
     ),
   );
 
+  await recomputeTransferEstimatesForDay(supabase, data.itineraryId, data.dayId);
   revalidateItinerary(data.itineraryId);
 }
 

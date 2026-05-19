@@ -211,8 +211,8 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
                 >
                   <div className="relative h-44 shrink-0 overflow-hidden rounded-t-2xl">
                     <PlaceImage image={itinerary.heroImage} alt={itinerary.title} size="hero" className="transition-transform duration-500 group-hover:scale-110" />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
-                    <PhotoAttribution image={itinerary.heroImage} className="absolute bottom-1 right-2 max-w-[45%] truncate" />
+                    <div className="absolute inset-0 z-10 bg-gradient-to-t from-black/90 via-black/45 to-black/5" />
+                    <PhotoAttribution image={itinerary.heroImage} className="absolute bottom-1 right-2 z-30 max-w-[42%] truncate" />
 
                     <form
                       action={async (formData) => {
@@ -239,9 +239,9 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
                       </button>
                     </form>
 
-                    <div className="absolute bottom-3 left-3 right-3">
-                      <h3 className="text-lg font-semibold text-white drop-shadow-lg">{itinerary.title}</h3>
-                      <p className="text-sm text-white/80">{itinerary.destination}</p>
+                    <div className="absolute bottom-6 left-3 right-3 z-20 rounded-xl bg-black/35 p-2.5 backdrop-blur-[2px]">
+                      <h3 className="line-clamp-2 text-lg font-semibold leading-tight text-white drop-shadow-lg">{itinerary.title}</h3>
+                      <p className="mt-1 truncate text-sm text-white/85">{itinerary.destination}</p>
                     </div>
                   </div>
 

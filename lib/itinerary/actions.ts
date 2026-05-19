@@ -9,6 +9,7 @@ import { getRequiredEnv } from "@/lib/env";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 import { addDays, getItineraryDayCount } from "@/lib/itinerary/dates";
 import { generatedItinerarySchema, itineraryGenerationInputSchema, type ItineraryGenerationInput, type PersistedItinerary } from "@/lib/itinerary/schema";
+import { recomputeTransferEstimatesForDay } from "@/lib/itinerary/transfers";
 import { enrichItineraryPlaces, getGooglePlaceDestination } from "@/lib/places/google";
 import { upsertGooglePlacePhotoForActivity } from "@/lib/places/photo-metadata";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -166,6 +167,8 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
           languageCode: "en",
         });
       }
+
+      await recomputeTransferEstimatesForDay(supabase, itineraryId, dayId);
     }
 
     await supabase.from("ai_generations").update({ status: "succeeded", itinerary_id: itineraryId }).eq("id", generationId);

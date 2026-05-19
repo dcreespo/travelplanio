@@ -15,6 +15,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const { id } = await params;
   const size = (request.nextUrl.searchParams.get("size") ?? "selected") as ImageSize;
   const maxWidthPx = SIZE_PRESETS[size] ?? SIZE_PRESETS.selected;
+
   const supabase = await createSupabaseServerClient();
   const { data: image } = await supabase
     .from("activity_place_images")

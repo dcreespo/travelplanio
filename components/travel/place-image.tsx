@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { memo, useState } from "react";
 
 import type { ActivityPlaceImage } from "@/components/itinerary/types";
 import { cn } from "@/lib/utils";
@@ -10,15 +10,21 @@ import { defaultTravelImageSrc } from "./default-travel-image";
 
 type PlaceImageSize = "thumb" | "selected" | "hero";
 
+const loadedImageSrcs = new Set<string>();
+
 export function getPlaceImageSrc(image: ActivityPlaceImage | null | undefined, size: PlaceImageSize) {
   if (!image?.id) {
     return defaultTravelImageSrc;
   }
 
+  if (image.provider === "local" && image.id.startsWith("local:")) {
+    return image.id.replace(/^local:/, "");
+  }
+
   return `/api/place-images/${image.id}?size=${size}`;
 }
 
-export function PlaceImage({
+export const PlaceImage = memo(function PlaceImage({
   image,
   alt,
   size,
@@ -33,7 +39,26 @@ export function PlaceImage({
 }) {
   const initialSrc = getPlaceImageSrc(image, size);
 
-  return <PlaceImageInner key={initialSrc} initialSrc={initialSrc} alt={alt} size={size} className={className} priority={priority} />;
+  return <PlaceImageInner initialSrc={initialSrc} alt={alt} size={size} className={className} priority={priority} />;
+}, arePlaceImagePropsEqual);
+
+function arePlaceImagePropsEqual(
+  previous: {
+    image: ActivityPlaceImage | null | undefined;
+    alt: string;
+    size: PlaceImageSize;
+    className?: string;
+    priority?: boolean;
+  },
+  next: {
+    image: ActivityPlaceImage | null | undefined;
+    alt: string;
+    size: PlaceImageSize;
+    className?: string;
+    priority?: boolean;
+  },
+) {
+  return previous.image?.id === next.image?.id && previous.alt === next.alt && previous.size === next.size && previous.className === next.className && Boolean(previous.priority) === Boolean(next.priority);
 }
 
 function PlaceImageInner({
@@ -49,8 +74,13 @@ function PlaceImageInner({
   className?: string;
   priority: boolean;
 }) {
-  const [src, setSrc] = useState(initialSrc);
-  const [loaded, setLoaded] = useState(false);
+  const [state, setState] = useState(() => ({
+    initialSrc,
+    src: initialSrc,
+    loaded: loadedImageSrcs.has(initialSrc),
+  }));
+  const src = state.initialSrc === initialSrc ? state.src : initialSrc;
+  const loaded = state.initialSrc === initialSrc ? state.loaded : loadedImageSrcs.has(initialSrc);
   const isFallback = src === defaultTravelImageSrc;
 
   return (
@@ -78,11 +108,17 @@ function PlaceImageInner({
         fill
         unoptimized
         priority={priority}
-        onLoad={() => setLoaded(true)}
+        onLoad={() => {
+          loadedImageSrcs.add(src);
+          setState({ initialSrc, src, loaded: true });
+        }}
         onError={() => {
           if (!isFallback) {
-            setSrc(defaultTravelImageSrc);
-            setLoaded(false);
+            setState({
+              initialSrc,
+              src: defaultTravelImageSrc,
+              loaded: loadedImageSrcs.has(defaultTravelImageSrc),
+            });
           }
         }}
         className={cn("z-20 object-cover", className, "opacity-0 transition-all duration-500 ease-out will-change-transform", loaded ? "opacity-100" : "opacity-0")}

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, Sparkles } from "lucide-react";
+import { ArrowRight, Route, Sparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
@@ -28,8 +28,11 @@ export function CTA() {
                   <ArrowRight className="ml-2 h-5 w-5 transition-transform duration-300 group-hover/btn:translate-x-1" />
                 </Link>
               </Button>
-              <Button variant="outline" size="lg" className="border-border px-8 py-6 text-base text-card-foreground transition-all duration-300 hover:border-primary/50 hover:bg-secondary">
-                Schedule a Demo
+              <Button asChild variant="outline" size="lg" className="border-border px-8 py-6 text-base text-foreground transition-all duration-300 hover:border-primary/50 hover:bg-secondary group">
+                <Link href="/demo/rome">
+                  <Route className="mr-2 h-4 w-4 transition-transform duration-300 group-hover:scale-110" />
+                  View example trip
+                </Link>
               </Button>
             </div>
           </div>

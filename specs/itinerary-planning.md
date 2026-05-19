@@ -18,30 +18,35 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Users can delete saved itineraries from the dashboard with optimistic removal after confirmation.
 - Users can favorite and unfavorite a saved itinerary from the owner trip-detail view with optimistic feedback.
 - Users can delete a saved itinerary from the owner trip-detail view after confirmation and return to the dashboard.
-- Users can enter an owner-only edit mode from the itinerary workspace.
-- Edit mode shows a clear editing state and exposes persisted controls for trip title, day details, activity details, activity add/delete, activity reorder, day add, and day delete.
-- Edit mode keeps a top-level editing banner visible above both the itinerary panel and map without covering either surface, and applies optimistic UI updates for add, delete, reorder, title, day, and activity edits while server actions persist.
+- Owner itinerary workspaces do not use a global edit mode. Owner-only controls appear contextually in the normal workspace.
 - Users can edit the trip title.
 - Users can edit day title, summary, and date.
 - Users can add days until an itinerary has 7 days.
 - Users can delete days while at least 1 day remains.
 - Users can add activities until a day has 8 activities.
-- Users can edit and delete activities.
-- Users can reorder activities within the selected day with drag-and-drop or explicit move controls.
+- Adding a manual activity requires selecting a Google Places suggestion. Users do not manually enter title, description, category, address, duration, phone, hours, website, or map fields; those fields are filled from Google Places when available.
+- Users cannot manually edit activity detail fields in the first version after the place-backed activity is created.
+- Users can delete activities through a two-step inline delete flow: first click changes the action to `Confirm delete`, and the second click removes the activity without opening a modal. Clicking elsewhere resets the confirmation state.
+- Users can reorder activities within the selected day with drag-and-drop.
 - Users can view activities grouped by day in a premium itinerary workspace.
 - Users see compact trip-level header stats for total itinerary days, total stops, and approximate total time.
-- Approximate total time is derived from activity durations plus the same coordinate-based walking estimates displayed between consecutive stops. Missing walking estimates contribute 0 minutes rather than blocking the total.
+- Approximate total time is derived from activity durations plus the same persisted transfer estimates displayed between consecutive stops. Missing transfer estimates contribute 0 minutes rather than blocking the total.
 - Empty itinerary days still count as days, but contribute 0 stops and 0 minutes.
-- Users switch days with informative day tabs that show the day number plus secondary metadata such as weekday, flexible dates, stop count, or empty state.
+- Users switch days with informative horizontally scrollable day tabs that show the day number plus secondary metadata such as weekday, flexible dates, stop count, or empty state.
 - Users scan selected-day activities through compact timeline-style stop cards.
-- Users see approximate walking time between consecutive activities when both stops have valid coordinates.
+- Users see approximate travel time between consecutive activities. Persisted Google Routes estimates are preferred, with mode-aware labels for walking, transit, and driving. Coordinate-based walking estimates remain a non-blocking fallback.
 - The selected activity card has a stronger visual state and may expand to show richer detail or imagery.
 - Users can view selected-day activity locations and route order on a supporting map.
+- Owners can discover nearby Google Places POIs on the itinerary map as a separate overlay from itinerary stop pins.
+- Clicking a POI opens a Travelplanio-styled place detail card with location, category, rating, opening status/hours when available, phone, website, Google Maps link, and photo when available. The card shows a skeleton until full details are available rather than progressively rendering partial details.
+- Owners can add a selected POI to the trip as the last activity of a selected day; one-day trips show a direct add button, while multi-day trips expose a scrollable day picker.
+- Days with 8 activities are disabled in the POI add-to-trip day picker and cannot receive more POI activities.
 - Users see simple sequential map pin numbers scoped to the selected day, while day and stop context remains available in map popups and itinerary cards.
 - Selecting a day updates visible cards, map pins, route line, map bounds, and selected activity state.
 - Inactive-day pins and routes are hidden unless a future full-trip map mode is introduced.
 - Selecting an activity card highlights the matching stop and pans the map when coordinates are available.
-- Selecting a map pin highlights and scrolls to the matching activity card.
+- Selecting a map pin highlights and scrolls to the matching activity card, and the map detail card uses the same place-detail surface as native Google POIs. Owner views show remove-from-trip for stops already in the trip.
+- Users can pan away from the route freely; an explicit center-route control returns the map to the selected day's route.
 - Mobile users can switch between itinerary-first plan view and map view.
 - Desktop users see a full-width two-panel workspace with a primary itinerary panel and supporting map.
 - Users see the v0 trip layout adapted to real saved itinerary data.
@@ -64,23 +69,26 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 
 - Google Places is used for destination autocomplete, place search, and place enrichment.
 - Google Places place details are used server-side to validate selected destinations before generation.
+- Google Places place details are used server-side to validate manually added or changed activity places before persistence.
+- Manual activity place suggestions are scoped to the itinerary destination so users see places, landmarks, restaurants, and activities in the trip city rather than city-only autocomplete results.
+- Map POI discovery uses native Google Maps JavaScript API POI labels/icons on the dark map; selected POI details and add-to-trip validation still use server-side Google Places routes.
 - Google Places Photos are the primary image provider for activities with valid Google Place IDs.
 - Photo metadata is stored as durable provider references and attribution data, while renderable media is resolved server-side through safe application routes.
 - Dashboard hero images prefer the first Day 1 activity photo, then the first mapped activity photo, then local fallback imagery.
 - Public shared itineraries may render the same place photos only through access-checked server routes.
-- MapLibre GL JS is used for interactive world map display.
-- MapTiler provides the map styles and tiles.
-- The map uses the existing Travelplanio interactive map implementation, including the current Leaflet fallback path when configured.
-- The map uses a single polished MapTiler style that fits the fixed v0 visual design.
+- Google Maps JavaScript API is used for interactive map display.
+- The map uses a single dark Google Maps visual style and no user-facing style selector.
+- Native Google POIs remain visible and clickable alongside Travelplanio's custom itinerary markers.
 - The map has no user-facing style selector in the MVP.
 - The map shows sequential numbered pins for itinerary activities with visual ordering.
 - Map pins use readable numbered labels, with a larger selected state that includes a clear ring or glow, and must remain visually attached to their geographic position while panning or zooming.
+- Native Google POI labels/icons provide the supportive place discovery layer without competing with numbered itinerary pins.
 - Map pin popups use dark styling with readable text contrast.
 - The map shows a polished straight-line route with a casing/halo layer and brighter inner line following the visible pin numbers.
-- The map renders only the selected day by default and fits bounds to selected-day coordinates when the selected day changes.
+- The map renders only the selected day by default and fits bounds to selected-day coordinates on first load, selected-day change, mobile map reveal, and explicit Center route. Route fitting should happen as one stable camera operation without zoom-in/zoom-out bouncing, and manual panning should not snap back until Center route is clicked.
 - Place data should store enough provider metadata to avoid re-querying for every page load.
 - Missing coordinates can be resolved server-side through Google Places before saving when possible.
-- Manual place search is not available before the first itinerary has been generated.
+- Manual place addition is not available before the first itinerary has been generated.
 
 ## Editing Constraints
 
@@ -90,9 +98,10 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Drag-and-drop updates preserve each activity's day membership unless a future feature explicitly allows cross-day moves.
 - Activity ordering is stored as durable sort values, not inferred from render order.
 - Map rendering derives visual pin order from itinerary day order and activity sort order.
-- View mode is the default itinerary workspace state and should hide heavy editing controls.
-- Edit mode is owner-only and must not appear on public read-only shared itinerary pages.
+- Contextual owner controls are hidden on public read-only shared itinerary pages.
 - Server actions enforce owner access, max 7 days, min 1 day, and max 8 activities per day.
+- Activity add server actions validate selected Google Places IDs server-side, ensure selected places are near the trip destination, and do not persist arbitrary free-text places as mapped activities.
+- Transfer estimates are stored separately from activity rows because they depend on consecutive stop pairs and ordering.
 
 ## Phase 2 Readiness
 

@@ -162,6 +162,16 @@
   .scrollbar-hide::-webkit-scrollbar {
     display: none;
   }
+
+  @media (min-width: 1024px) {
+    .day-tabs-scroll {
+      scrollbar-width: none;
+    }
+
+    .day-tabs-scroll::-webkit-scrollbar {
+      display: none;
+    }
+  }
 }
 
 @keyframes float {
@@ -250,10 +260,4 @@
 
 .icon-spin:hover {
   transform: rotate(12deg) scale(1.1);
-}
-
-::view-transition-old(trip-title),
-::view-transition-new(trip-title) {
-  animation-duration: 220ms;
-  animation-timing-function: ease-out;
 }

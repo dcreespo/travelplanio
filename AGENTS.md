@@ -18,6 +18,7 @@ The MVP supports:
 - Before product or architecture changes, read `specs/index.md` and the relevant linked specs.
 - Keep implementation aligned with `specs/`.
 - When behavior or requirements change, update the relevant spec and `specs/index.md`.
+- Trip view UI changes must be reflected consistently across owner, shared read-only, and demo itinerary views unless the request explicitly scopes one of them out.
 - Preserve existing user work. Do not revert unrelated changes.
 - Do not expose Supabase service role keys, AI credentials, or privileged Google Places keys to browser code.
 - Ask before adding new production dependencies.

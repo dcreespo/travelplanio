@@ -4,8 +4,6 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { AuthModal } from "@/components/auth/auth-modal";
 
 import "./globals.css";
-import "leaflet/dist/leaflet.css";
-import "maplibre-gl/dist/maplibre-gl.css";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",

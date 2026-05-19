@@ -1,201 +1,296 @@
 "use client";
 
-import maplibregl from "maplibre-gl";
-import type { GeoJSONSource } from "maplibre-gl";
-import dynamic from "next/dynamic";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { MapPoint } from "@/components/itinerary/map-types";
+import type { MapPoi, MapPoint } from "@/components/itinerary/map-types";
 import { getDictionary } from "@/lib/i18n/dictionaries";
-import { resolveMapTilerStyleUrl } from "@/lib/maps/maptiler-styles";
 
 type ItineraryMapProps = {
   points: MapPoint[];
+  selectedPoiId?: string | null;
+  routeKey?: string;
   selectedActivityId: string | null;
   onSelectActivity: (activityId: string) => void;
+  onSelectPoi?: (poi: MapPoi) => void;
   onClearSelection: () => void;
   emptyLabel?: string;
 };
 
-const routeSourceId = "travelplanio-route";
-const routeCasingLayerId = "travelplanio-route-casing";
-const routeLayerId = "travelplanio-route";
-const defaultMapCenter: [number, number] = [0, 20];
-const defaultMapZoom = 1.5;
-const zeroSizeNotice = "Map container has zero size. Check the active layout or hidden parent container.";
+type GoogleLatLngLiteral = {
+  lat: number;
+  lng: number;
+};
 
-const LeafletItineraryMap = dynamic(() => import("@/components/itinerary/leaflet-itinerary-map").then((module) => module.LeafletItineraryMap), {
-  ssr: false,
-  loading: () => <div className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">...</div>,
-});
+type GoogleLatLng = {
+  lat: () => number;
+  lng: () => number;
+};
 
-function buildRouteGeoJson(points: MapPoint[]) {
-  return {
-    type: "FeatureCollection" as const,
-    features: points.length > 1
-      ? [
-          {
-            type: "Feature" as const,
-            properties: {},
-            geometry: {
-              type: "LineString" as const,
-              coordinates: points.map((point) => [point.longitude, point.latitude]),
-            },
-          },
-        ]
-      : [],
+type GoogleMapsListener = {
+  remove: () => void;
+};
+
+type GoogleMapMouseEvent = {
+  latLng?: GoogleLatLng;
+  placeId?: string;
+  stop?: () => void;
+};
+
+type GoogleMapControlArray = {
+  push: (element: HTMLElement) => number;
+};
+
+type GoogleMap = {
+  addListener: (eventName: string, handler: (event: GoogleMapMouseEvent) => void) => GoogleMapsListener;
+  controls: Record<number, GoogleMapControlArray>;
+  fitBounds: (bounds: GoogleLatLngBounds, padding?: number) => void;
+  getZoom: () => number | undefined;
+  panTo: (latLng: GoogleLatLngLiteral) => void;
+  setCenter: (latLng: GoogleLatLngLiteral) => void;
+  setOptions: (options: GoogleMapOptions) => void;
+  setZoom: (zoom: number) => void;
+};
+
+type GoogleMapOptions = {
+  backgroundColor?: string;
+  center?: GoogleLatLngLiteral;
+  clickableIcons?: boolean;
+  colorScheme?: unknown;
+  controlSize?: number;
+  disableDefaultUI?: boolean;
+  fullscreenControl?: boolean;
+  gestureHandling?: string;
+  mapId?: string;
+  mapTypeControl?: boolean;
+  restriction?: {
+    latLngBounds: { north: number; south: number; east: number; west: number };
+    strictBounds: boolean;
   };
+  scaleControl?: boolean;
+  streetViewControl?: boolean;
+  styles?: GoogleMapStyle[];
+  zoom?: number;
+  zoomControl?: boolean;
+};
+
+type GoogleAdvancedMarker = {
+  addListener: (eventName: string, handler: () => void) => GoogleMapsListener;
+  map: GoogleMap | null;
+  zIndex?: number;
+};
+
+type GooglePolyline = {
+  setMap: (map: GoogleMap | null) => void;
+};
+
+type GoogleLatLngBounds = {
+  extend: (latLng: GoogleLatLngLiteral) => void;
+};
+
+type GoogleMapStyle = {
+  elementType?: string;
+  featureType?: string;
+  stylers: Array<Record<string, string | number | boolean>>;
+};
+
+type GoogleMapsNamespace = {
+  ColorScheme?: { DARK: unknown; FOLLOW_SYSTEM: unknown; LIGHT: unknown };
+  ControlPosition: { TOP_RIGHT: number };
+  LatLngBounds: new () => GoogleLatLngBounds;
+  Map: new (element: HTMLElement, options: GoogleMapOptions) => GoogleMap;
+  importLibrary?: (libraryName: string) => Promise<unknown>;
+  marker: {
+    AdvancedMarkerElement: new (options: {
+      content?: HTMLElement;
+      map?: GoogleMap;
+      position: GoogleLatLngLiteral;
+      title?: string;
+      zIndex?: number;
+    }) => GoogleAdvancedMarker;
+  };
+  Polyline: new (options: {
+    clickable?: boolean;
+    geodesic?: boolean;
+    map?: GoogleMap;
+    path: GoogleLatLngLiteral[];
+    strokeColor: string;
+    strokeOpacity: number;
+    strokeWeight: number;
+    zIndex?: number;
+  }) => GooglePolyline;
+  event: {
+    addListenerOnce: (instance: GoogleMap, eventName: string, handler: () => void) => GoogleMapsListener;
+    clearInstanceListeners: (instance: GoogleMap | GoogleAdvancedMarker) => void;
+  };
+};
+
+type GoogleGlobal = {
+  maps: GoogleMapsNamespace;
+};
+
+declare global {
+  interface Window {
+    google?: GoogleGlobal;
+    initTravelplanioGoogleMaps?: () => void;
+    travelplanioGoogleMapsPromise?: Promise<GoogleGlobal>;
+  }
 }
 
-function fitMapLibreToPoints(map: maplibregl.Map, points: MapPoint[]) {
-  if (points.length > 1) {
-    const bounds = new maplibregl.LngLatBounds();
-    points.forEach((point) => bounds.extend([point.longitude, point.latitude]));
-    map.fitBounds(bounds, { padding: 72, maxZoom: 14 });
+const defaultMapCenter: GoogleLatLngLiteral = { lat: 20, lng: 0 };
+const defaultMapZoom = 2;
+const googleMapsScriptId = "travelplanio-google-maps-js";
+let markerDeprecationWarningFilterInstalled = false;
+
+const darkGoogleMapStyles: GoogleMapStyle[] = [
+  { elementType: "geometry", stylers: [{ color: "#1f2933" }] },
+  { elementType: "labels.icon", stylers: [{ visibility: "on" }] },
+  { elementType: "labels.text.fill", stylers: [{ color: "#cbd5e1" }] },
+  { elementType: "labels.text.stroke", stylers: [{ color: "#0b1120" }] },
+  { featureType: "administrative", elementType: "geometry", stylers: [{ color: "#334155" }] },
+  { featureType: "administrative.country", elementType: "labels.text.fill", stylers: [{ color: "#e2e8f0" }] },
+  { featureType: "landscape", elementType: "geometry", stylers: [{ color: "#17212f" }] },
+  { featureType: "poi", elementType: "geometry", stylers: [{ color: "#1e3341" }] },
+  { featureType: "poi", elementType: "labels.text.fill", stylers: [{ color: "#9ee6d0" }] },
+  { featureType: "poi.park", elementType: "geometry", stylers: [{ color: "#16372f" }] },
+  { featureType: "poi.park", elementType: "labels.text.fill", stylers: [{ color: "#7dd3a8" }] },
+  { featureType: "road", elementType: "geometry", stylers: [{ color: "#2b3544" }] },
+  { featureType: "road", elementType: "geometry.stroke", stylers: [{ color: "#111827" }] },
+  { featureType: "road", elementType: "labels.text.fill", stylers: [{ color: "#94a3b8" }] },
+  { featureType: "road.highway", elementType: "geometry", stylers: [{ color: "#374151" }] },
+  { featureType: "road.highway", elementType: "geometry.stroke", stylers: [{ color: "#0f172a" }] },
+  { featureType: "transit", elementType: "geometry", stylers: [{ color: "#253244" }] },
+  { featureType: "transit.station", elementType: "labels.text.fill", stylers: [{ color: "#a5b4fc" }] },
+  { featureType: "water", elementType: "geometry", stylers: [{ color: "#07111f" }] },
+  { featureType: "water", elementType: "labels.text.fill", stylers: [{ color: "#64748b" }] },
+];
+
+function getGoogleMapsApiKey() {
+  return process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY?.trim() || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim() || null;
+}
+
+function getGoogleMapsMapId() {
+  return process.env.NEXT_PUBLIC_GOOGLE_MAPS_DARK_MAP_ID?.trim() || undefined;
+}
+
+function installGoogleMarkerDeprecationWarningFilter() {
+  if (markerDeprecationWarningFilterInstalled || typeof console === "undefined") {
     return;
   }
 
-  if (points[0]) {
-    map.flyTo({ center: [points[0].longitude, points[0].latitude], zoom: 13 });
+  const originalWarn = console.warn.bind(console);
+  console.warn = (...args: unknown[]) => {
+    const message = String(args[0] ?? "");
+    if (message.includes("google.maps.Marker is deprecated")) {
+      return;
+    }
+
+    originalWarn(...args);
+  };
+  markerDeprecationWarningFilterInstalled = true;
+}
+
+function loadGoogleMaps(apiKey: string) {
+  if (typeof window === "undefined") {
+    return Promise.reject(new Error("Google Maps can only load in the browser."));
   }
+
+  installGoogleMarkerDeprecationWarningFilter();
+
+  if (window.google?.maps) {
+    return ensureGoogleMarkerLibrary(window.google);
+  }
+
+  if (window.travelplanioGoogleMapsPromise) {
+    return window.travelplanioGoogleMapsPromise;
+  }
+
+  window.travelplanioGoogleMapsPromise = new Promise<GoogleGlobal>((resolve, reject) => {
+    window.initTravelplanioGoogleMaps = () => {
+      if (window.google?.maps) {
+        ensureGoogleMarkerLibrary(window.google).then(resolve).catch(reject);
+      } else {
+        reject(new Error("Google Maps loaded without the maps namespace."));
+      }
+    };
+
+    const existingScript = document.getElementById(googleMapsScriptId) as HTMLScriptElement | null;
+    if (existingScript) {
+      existingScript.addEventListener("error", () => reject(new Error("Google Maps script failed to load.")), { once: true });
+      return;
+    }
+
+    const script = document.createElement("script");
+    const params = new URLSearchParams({
+      key: apiKey,
+      callback: "initTravelplanioGoogleMaps",
+      libraries: "marker",
+      loading: "async",
+      v: "weekly",
+    });
+
+    script.id = googleMapsScriptId;
+    script.src = `https://maps.googleapis.com/maps/api/js?${params.toString()}`;
+    script.async = true;
+    script.defer = true;
+    script.onerror = () => reject(new Error("Google Maps script failed to load."));
+    document.head.appendChild(script);
+  });
+
+  return window.travelplanioGoogleMapsPromise;
+}
+
+async function ensureGoogleMarkerLibrary(google: GoogleGlobal) {
+  if (!google.maps.ColorScheme && google.maps.importLibrary) {
+    await google.maps.importLibrary("core");
+  }
+
+  if (google.maps.marker?.AdvancedMarkerElement) {
+    return google;
+  }
+
+  if (google.maps.importLibrary) {
+    await google.maps.importLibrary("marker");
+  }
+
+  if (!google.maps.marker?.AdvancedMarkerElement) {
+    throw new Error("Google Maps marker library is not available.");
+  }
+
+  return google;
 }
 
 function isValidMapPoint(latitude: number | null, longitude: number | null) {
   return typeof latitude === "number" && Number.isFinite(latitude) && latitude >= -90 && latitude <= 90 && typeof longitude === "number" && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180;
 }
 
-function getElementSize(element: HTMLElement) {
-  const rect = element.getBoundingClientRect();
-
-  return {
-    width: rect.width,
-    height: rect.height,
-  };
-}
-
-function getMapElementSizes(container: HTMLDivElement | null) {
-  const canvas = container?.querySelector<HTMLCanvasElement>(".maplibregl-canvas") ?? null;
-  const containerSize = container ? getElementSize(container) : null;
-  const canvasSize = canvas ? getElementSize(canvas) : null;
-
-  return {
-    container: containerSize,
-    parent: container?.parentElement ? getElementSize(container.parentElement) : null,
-    canvas: canvasSize ? { ...canvasSize, attributeWidth: canvas?.width, attributeHeight: canvas?.height } : null,
-  };
-}
-
 function hasUsableSize(element: HTMLElement) {
-  const size = getElementSize(element);
-  return size.width > 0 && size.height > 0;
+  const rect = element.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0;
 }
 
-function getZeroSizeDiagnostic(container: HTMLDivElement) {
-  const sizes = getMapElementSizes(container);
-  return `Map container is still zero-sized. Container ${sizes.container?.width ?? 0}x${sizes.container?.height ?? 0}; parent ${sizes.parent?.width ?? 0}x${sizes.parent?.height ?? 0}.`;
-}
-
-function isZeroSizeMapNotice(notice: string | null) {
-  return notice === zeroSizeNotice || notice?.startsWith("Map container is still zero-sized.");
-}
-
-function addOrUpdateRouteLine(map: maplibregl.Map, points: MapPoint[]) {
-  if (!map.isStyleLoaded()) {
-    return false;
-  }
-
-  const routeData = buildRouteGeoJson(points);
-  const existingSource = map.getSource(routeSourceId);
-
-  if (existingSource && "setData" in existingSource) {
-    (existingSource as GeoJSONSource).setData(routeData);
-  } else {
-    map.addSource(routeSourceId, {
-      type: "geojson",
-      data: routeData,
-    });
-  }
-
-  if (!map.getLayer(routeCasingLayerId)) {
-    map.addLayer({
-      id: routeCasingLayerId,
-      type: "line",
-      source: routeSourceId,
-      layout: {
-        "line-cap": "round",
-        "line-join": "round",
-      },
-      paint: {
-        "line-color": "#020617",
-        "line-opacity": 0.85,
-        "line-width": 9,
-      },
-    });
-  }
-
-  if (!map.getLayer(routeLayerId)) {
-    map.addLayer({
-      id: routeLayerId,
-      type: "line",
-      source: routeSourceId,
-      layout: {
-        "line-cap": "round",
-        "line-join": "round",
-      },
-      paint: {
-        "line-color": "#22d3ee",
-        "line-opacity": 0.95,
-        "line-width": 4,
-      },
-    });
-  }
-
-  return true;
-}
-
-function createMapLibreMarkerElement(point: MapPoint, isSelected: boolean) {
+function createMarkerContent({ label, isSelected, isPoi = false }: { label: string; isSelected: boolean; isPoi?: boolean }) {
   const element = document.createElement("button");
   element.type = "button";
-  element.textContent = point.label;
-  element.title = point.title;
-  element.setAttribute("aria-label", `Select ${point.title}`);
-  element.style.display = "flex";
-  element.style.minWidth = isSelected ? "2.75rem" : "2.1rem";
-  element.style.height = isSelected ? "2.75rem" : "2.1rem";
-  element.style.alignItems = "center";
-  element.style.justifyContent = "center";
+  element.textContent = label;
+  element.style.display = "grid";
+  element.style.placeItems = "center";
+  element.style.width = isSelected ? "2.9rem" : "2.2rem";
+  element.style.height = isSelected ? "2.9rem" : "2.2rem";
   element.style.borderRadius = "9999px";
-  element.style.border = isSelected ? "3px solid #a5f3fc" : "2px solid rgba(255,255,255,0.9)";
-  element.style.background = isSelected ? "linear-gradient(135deg, #06b6d4, #0891b2 58%, #0f172a)" : "linear-gradient(135deg, #020617, #0f172a 62%, #155e75)";
+  element.style.border = isSelected ? "3px solid #a5f3fc" : "2px solid rgba(255,255,255,0.92)";
+  element.style.background = isSelected ? "linear-gradient(135deg, #06b6d4, #0891b2 58%, #0f172a)" : isPoi ? "linear-gradient(135deg, #14b8a6, #0f766e)" : "linear-gradient(135deg, #020617, #0f172a 62%, #155e75)";
   element.style.color = "white";
   element.style.fontSize = isSelected ? "0.9rem" : "0.78rem";
   element.style.fontWeight = "900";
+  element.style.lineHeight = "1";
   element.style.boxShadow = isSelected ? "0 0 0 7px rgba(34,211,238,0.18), 0 18px 42px rgba(34,211,238,0.36)" : "0 14px 30px rgb(2 6 23 / 0.45)";
-  element.style.padding = "0 0.5rem";
   element.style.cursor = "pointer";
-  element.style.willChange = "transform";
+  element.style.userSelect = "none";
   return element;
 }
 
-function createPopupContent(point: MapPoint) {
-  const wrapper = document.createElement("div");
-  wrapper.className = "travelplanio-popup-content";
-
-  const eyebrow = document.createElement("p");
-  eyebrow.className = "travelplanio-popup-eyebrow";
-  eyebrow.textContent = `Stop ${point.label}${point.timeSlot ? ` - ${point.timeSlot}` : ""}`;
-
-  const title = document.createElement("p");
-  title.className = "travelplanio-popup-title";
-  title.textContent = point.title;
-
-  wrapper.append(eyebrow, title);
-  return wrapper;
-}
-
-function hasWebGLSupport() {
-  const canvas = document.createElement("canvas");
-  return Boolean(canvas.getContext("webgl2") ?? canvas.getContext("webgl") ?? canvas.getContext("experimental-webgl"));
+function createRouteKey(routeKey: string, points: MapPoint[]) {
+  return `${routeKey}:${points.map((point) => `${point.id}:${point.latitude.toFixed(5)},${point.longitude.toFixed(5)}`).join("|")}`;
 }
 
 type ItineraryCopy = ReturnType<typeof getDictionary>["itinerary"];
@@ -221,319 +316,347 @@ function MapLoadingOverlay({ copy }: { copy: ItineraryCopy }) {
   );
 }
 
-function MapLibreItineraryMap({
-  points,
-  styleUrl,
-  copy,
-  selectedActivityId,
-  onSelectActivity,
-  onClearSelection,
-}: {
-  points: MapPoint[];
-  styleUrl: string | null;
-  copy: ItineraryCopy;
-  selectedActivityId: string | null;
-  onSelectActivity: (activityId: string) => void;
-  onClearSelection: () => void;
-}) {
+function GoogleItineraryMap({ points, selectedPoiId, routeKey, selectedActivityId, onSelectActivity, onSelectPoi, onClearSelection, emptyLabel }: ItineraryMapProps & { copy: ItineraryCopy }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<maplibregl.Map | null>(null);
-  const markersRef = useRef<maplibregl.Marker[]>([]);
-  const markerByActivityRef = useRef<Map<string, maplibregl.Marker>>(new Map());
+  const mapRef = useRef<GoogleMap | null>(null);
+  const mapsRef = useRef<GoogleMapsNamespace | null>(null);
+  const markersRef = useRef<GoogleAdvancedMarker[]>([]);
+  const selectedPoiMarkerRef = useRef<GoogleAdvancedMarker | null>(null);
+  const routeLinesRef = useRef<GooglePolyline[]>([]);
+  const listenersRef = useRef<GoogleMapsListener[]>([]);
+  const fitTimeoutsRef = useRef<number[]>([]);
   const pointsRef = useRef(points);
-  const styleUrlRef = useRef(styleUrl);
+  const selectedActivityRef = useRef(selectedActivityId);
+  const onSelectActivityRef = useRef(onSelectActivity);
+  const onSelectPoiRef = useRef(onSelectPoi);
   const onClearSelectionRef = useRef(onClearSelection);
+  const lastAutoFitKeyRef = useRef<string | null>(null);
+  const hadUsableSizeRef = useRef(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [mapReadyVersion, setMapReadyVersion] = useState(0);
   const [isMapLoaded, setIsMapLoaded] = useState(false);
+  const copy = getDictionary("en").itinerary;
 
   useEffect(() => {
     pointsRef.current = points;
   }, [points]);
 
   useEffect(() => {
+    selectedActivityRef.current = selectedActivityId;
+  }, [selectedActivityId]);
+
+  useEffect(() => {
+    onSelectActivityRef.current = onSelectActivity;
+  }, [onSelectActivity]);
+
+  useEffect(() => {
+    onSelectPoiRef.current = onSelectPoi;
+  }, [onSelectPoi]);
+
+  useEffect(() => {
     onClearSelectionRef.current = onClearSelection;
   }, [onClearSelection]);
 
-  useEffect(() => {
-    const map = mapRef.current;
+  const clearFitTimeouts = useCallback(() => {
+    fitTimeoutsRef.current.forEach((timeoutId) => window.clearTimeout(timeoutId));
+    fitTimeoutsRef.current = [];
+  }, []);
 
-    if (!styleUrl) {
-      queueMicrotask(() => setNotice("Map style is not configured. Set NEXT_PUBLIC_MAPTILER_KEY or NEXT_PUBLIC_MAP_STYLE_URL."));
-      return;
-    }
+  const fitRouteBounds = useCallback(
+    (fitPoints: MapPoint[]) => {
+      const map = mapRef.current;
+      const maps = mapsRef.current;
 
-    if (!map || styleUrlRef.current === styleUrl) {
-      styleUrlRef.current = styleUrl;
-      return;
-    }
-
-    styleUrlRef.current = styleUrl;
-    setIsMapLoaded(false);
-    map.setStyle(styleUrl);
-  }, [styleUrl]);
-
-  useEffect(() => {
-    if (!containerRef.current || mapRef.current) {
-      return;
-    }
-
-    if (!hasWebGLSupport()) {
-      queueMicrotask(() => {
-        setNotice("MapLibre WebGL is not supported in this browser.");
-      });
-      return;
-    }
-
-    const container = containerRef.current;
-    let cancelled = false;
-    let map: maplibregl.Map | null = null;
-    let secondFrameId: number | undefined;
-    let resizeFrameId: number | undefined;
-    let resizeTimeoutId: number | undefined;
-    let diagnosticTimeoutId: number | undefined;
-
-    const resizeMap = () => {
-      if (!map) {
+      if (!map || !maps || !fitPoints.length || !containerRef.current || !hasUsableSize(containerRef.current)) {
         return;
       }
 
-      map.resize();
-      const sizes = getMapElementSizes(container);
-      if (sizes.container && (sizes.container.width === 0 || sizes.container.height === 0)) {
-        setNotice(zeroSizeNotice);
-      } else {
-        setNotice((currentNotice) => (isZeroSizeMapNotice(currentNotice) ? null : currentNotice));
-        if (map.loaded() || map.isStyleLoaded()) {
-          setIsMapLoaded(true);
-        }
-      }
-    };
-
-    const scheduleResize = () => {
-      resizeFrameId = requestAnimationFrame(() => resizeMap());
-      resizeTimeoutId = window.setTimeout(() => resizeMap(), 100);
-    };
-
-    const markMapReady = () => {
-      setNotice((currentNotice) => (isZeroSizeMapNotice(currentNotice) ? null : currentNotice));
-      setIsMapLoaded(true);
-      setMapReadyVersion((version) => version + 1);
-      scheduleResize();
-    };
-
-    const createMap = () => {
-      if (cancelled || mapRef.current || !hasUsableSize(container)) {
-        return false;
+      if (fitPoints.length === 1) {
+        map.setCenter({ lat: fitPoints[0].latitude, lng: fitPoints[0].longitude });
+        map.setZoom(13);
+        return;
       }
 
-      setNotice((currentNotice) => (isZeroSizeMapNotice(currentNotice) ? null : currentNotice));
+      const bounds = new maps.LatLngBounds();
+      fitPoints.forEach((point) => bounds.extend({ lat: point.latitude, lng: point.longitude }));
+      map.fitBounds(bounds, 78);
+    },
+    [],
+  );
 
-      const initialStyleUrl = styleUrlRef.current;
+  const fitRouteAfterLayoutSettles = useCallback(
+    (fitPoints: MapPoint[]) => {
+      clearFitTimeouts();
+      fitTimeoutsRef.current = [window.setTimeout(() => fitRouteBounds(fitPoints), 90)];
+    },
+    [clearFitTimeouts, fitRouteBounds],
+  );
 
-      if (!initialStyleUrl) {
-        setNotice("Map style is not configured. Set NEXT_PUBLIC_MAPTILER_KEY or NEXT_PUBLIC_MAP_STYLE_URL.");
-        setIsMapLoaded(true);
-        return false;
-      }
+  const updateRoute = useCallback((map: GoogleMap, maps: GoogleMapsNamespace, routePoints: MapPoint[]) => {
+    routeLinesRef.current.forEach((line) => line.setMap(null));
+    routeLinesRef.current = [];
 
-      const currentPoints = pointsRef.current;
+    if (routePoints.length < 2) {
+      return;
+    }
 
-      map = new maplibregl.Map({
-        container,
-        style: initialStyleUrl,
-        center: currentPoints[0] ? [currentPoints[0].longitude, currentPoints[0].latitude] : defaultMapCenter,
-        zoom: currentPoints[0] ? 12 : defaultMapZoom,
-        pitch: 0,
-        attributionControl: { compact: true },
-      });
+    const path = routePoints.map((point) => ({ lat: point.latitude, lng: point.longitude }));
+    routeLinesRef.current = [
+      new maps.Polyline({
+        clickable: false,
+        geodesic: false,
+        map,
+        path,
+        strokeColor: "#020617",
+        strokeOpacity: 0.85,
+        strokeWeight: 9,
+        zIndex: 10,
+      }),
+      new maps.Polyline({
+        clickable: false,
+        geodesic: false,
+        map,
+        path,
+        strokeColor: "#22d3ee",
+        strokeOpacity: 0.96,
+        strokeWeight: 4,
+        zIndex: 11,
+      }),
+    ];
+  }, []);
 
-      mapRef.current = map;
-      map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), "top-right");
-
-      map.on("styleimagemissing", (event) => {
-        if (!map || !event.id || map.hasImage(event.id)) {
-          return;
-        }
-
-        map.addImage(event.id, { width: 1, height: 1, data: new Uint8Array([0, 0, 0, 0]) });
-      });
-
-      map.on("load", () => markMapReady());
-
-      map.on("style.load", () => {
-        markMapReady();
-      });
-
-      map.on("error", (event) => {
-        const message = event.error instanceof Error ? event.error.message : "MapLibre emitted an unknown error.";
-        const diagnostic = `MapLibre error: ${message}`;
-        setIsMapLoaded(true);
-        setNotice(diagnostic);
-        console.error("[Travelplanio map] MapLibre error", { message, styleUrl: styleUrlRef.current, error: event.error, sizes: getMapElementSizes(container) });
-      });
-
-      map.on("click", () => onClearSelectionRef.current());
-
-      scheduleResize();
-      return true;
-    };
-
-    const tryCreateMap = () => {
-      if (createMap() && diagnosticTimeoutId) {
-        window.clearTimeout(diagnosticTimeoutId);
-        diagnosticTimeoutId = undefined;
-      }
-    };
-
-    const handleWindowResize = () => (mapRef.current ? resizeMap() : tryCreateMap());
-    const resizeObserver = new ResizeObserver(() => (mapRef.current ? resizeMap() : tryCreateMap()));
-    resizeObserver.observe(container);
-    window.addEventListener("resize", handleWindowResize);
-
-    const firstFrameId = requestAnimationFrame(() => tryCreateMap());
-    secondFrameId = requestAnimationFrame(() => {
-      secondFrameId = requestAnimationFrame(() => tryCreateMap());
+  const updateMarkers = useCallback((map: GoogleMap, maps: GoogleMapsNamespace, markerPoints: MapPoint[], currentSelectedActivityId: string | null) => {
+    markersRef.current.forEach((marker) => {
+      maps.event.clearInstanceListeners(marker);
+      marker.map = null;
     });
-    const retryTimeoutId = window.setTimeout(() => tryCreateMap(), 100);
-    diagnosticTimeoutId = window.setTimeout(() => {
-      if (!mapRef.current) {
-        setNotice(getZeroSizeDiagnostic(container));
-      }
-    }, 500);
+    markersRef.current = [];
 
-    return () => {
-      cancelled = true;
-      window.removeEventListener("resize", handleWindowResize);
-      resizeObserver.disconnect();
-      cancelAnimationFrame(firstFrameId);
-      if (secondFrameId !== undefined) {
-        cancelAnimationFrame(secondFrameId);
-      }
-      if (resizeFrameId !== undefined) {
-        cancelAnimationFrame(resizeFrameId);
-      }
-      if (resizeTimeoutId) {
-        window.clearTimeout(resizeTimeoutId);
-      }
-      if (retryTimeoutId) {
-        window.clearTimeout(retryTimeoutId);
-      }
-      if (diagnosticTimeoutId) {
-        window.clearTimeout(diagnosticTimeoutId);
-      }
-      markersRef.current.forEach((marker) => marker.remove());
-      markersRef.current = [];
-      map?.remove();
-      mapRef.current = null;
-    };
+    markerPoints.forEach((point) => {
+      const isSelected = point.activityId === currentSelectedActivityId;
+      const marker = new maps.marker.AdvancedMarkerElement({
+        content: createMarkerContent({ label: point.label, isSelected }),
+        map,
+        position: { lat: point.latitude, lng: point.longitude },
+        title: point.title,
+        zIndex: isSelected ? 35 : 25,
+      });
+
+      marker.addListener("click", () => onSelectActivityRef.current(point.activityId));
+      markersRef.current.push(marker);
+    });
   }, []);
 
   useEffect(() => {
-    const map = mapRef.current;
+    const apiKey = getGoogleMapsApiKey();
+    const container = containerRef.current;
 
-    if (!map || !map.loaded()) {
+    if (!container) {
       return;
     }
 
-    markersRef.current.forEach((marker) => marker.remove());
-    markersRef.current = [];
-    markerByActivityRef.current.clear();
-
-    points.forEach((point) => {
-      const marker = new maplibregl.Marker({ element: createMapLibreMarkerElement(point, point.activityId === selectedActivityId), anchor: "center" })
-        .setLngLat([point.longitude, point.latitude])
-        .setPopup(new maplibregl.Popup({ offset: 18, className: "travelplanio-map-popup", closeButton: false }).setDOMContent(createPopupContent(point)))
-        .addTo(map);
-      marker.getElement().addEventListener("click", (event) => {
-        event.stopPropagation();
-        onSelectActivity(point.activityId);
+    if (!apiKey) {
+      queueMicrotask(() => {
+        setIsMapLoaded(true);
+        setNotice("Google Maps is not configured. Set NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY.");
       });
-      markersRef.current.push(marker);
-      markerByActivityRef.current.set(point.activityId, marker);
-    });
-
-    if (map.isStyleLoaded()) {
-      addOrUpdateRouteLine(map, points);
-      fitMapLibreToPoints(map, points);
+      return;
     }
-  }, [mapReadyVersion, onSelectActivity, points, selectedActivityId]);
+
+    let cancelled = false;
+    let resizeObserver: ResizeObserver | null = null;
+
+    function createMapIfReady(google: GoogleGlobal) {
+      const target = containerRef.current;
+      if (cancelled || !target || mapRef.current || !hasUsableSize(target)) {
+        return;
+      }
+
+      const maps = google.maps;
+      const initialPoint = pointsRef.current[0];
+      const mapId = getGoogleMapsMapId();
+      const map = new maps.Map(target, {
+        backgroundColor: "#020617",
+        center: initialPoint ? { lat: initialPoint.latitude, lng: initialPoint.longitude } : defaultMapCenter,
+        clickableIcons: true,
+        colorScheme: maps.ColorScheme?.DARK,
+        controlSize: 32,
+        disableDefaultUI: false,
+        fullscreenControl: false,
+        gestureHandling: "greedy",
+        mapId,
+        mapTypeControl: false,
+        scaleControl: false,
+        streetViewControl: false,
+        styles: mapId ? undefined : darkGoogleMapStyles,
+        zoom: initialPoint ? 12 : defaultMapZoom,
+        zoomControl: true,
+      });
+
+      mapRef.current = map;
+      mapsRef.current = maps;
+      setIsMapLoaded(true);
+      setNotice(null);
+
+      listenersRef.current.push(
+        map.addListener("dragstart", () => {
+          clearFitTimeouts();
+        }),
+        map.addListener("click", (event) => {
+          if (event.placeId) {
+            event.stop?.();
+
+            const matchingStop = pointsRef.current.find((point) => point.googlePlaceId === event.placeId);
+            if (matchingStop) {
+              if (selectedPoiMarkerRef.current) {
+                selectedPoiMarkerRef.current.map = null;
+                selectedPoiMarkerRef.current = null;
+              }
+              onSelectActivityRef.current(matchingStop.activityId);
+              return;
+            }
+
+            const latitude = event.latLng?.lat();
+            const longitude = event.latLng?.lng();
+            if (typeof latitude === "number" && typeof longitude === "number") {
+              if (selectedPoiMarkerRef.current) {
+                selectedPoiMarkerRef.current.map = null;
+              }
+              selectedPoiMarkerRef.current = new maps.marker.AdvancedMarkerElement({
+                content: createMarkerContent({ label: "+", isSelected: true, isPoi: true }),
+                map,
+                position: { lat: latitude, lng: longitude },
+                title: "Selected place",
+                zIndex: 45,
+              });
+
+              onSelectPoiRef.current?.({
+                placeId: event.placeId,
+                name: "Loading place",
+                address: null,
+                latitude,
+                longitude,
+                types: [],
+                rating: null,
+                userRatingsTotal: null,
+                openNow: null,
+              });
+            }
+            return;
+          }
+
+          onClearSelectionRef.current();
+        }),
+      );
+
+      updateRoute(map, maps, pointsRef.current);
+      updateMarkers(map, maps, pointsRef.current, selectedActivityRef.current);
+      fitRouteAfterLayoutSettles(pointsRef.current);
+    }
+
+    loadGoogleMaps(apiKey)
+      .then((google) => {
+        if (cancelled) return;
+        resizeObserver = new ResizeObserver(() => {
+          const isUsable = Boolean(containerRef.current && hasUsableSize(containerRef.current));
+          if (!mapRef.current) {
+            createMapIfReady(google);
+            hadUsableSizeRef.current = isUsable;
+            return;
+          }
+
+          if (!hadUsableSizeRef.current && isUsable) {
+            fitRouteAfterLayoutSettles(pointsRef.current);
+          }
+
+          hadUsableSizeRef.current = isUsable;
+        });
+        resizeObserver.observe(container);
+        hadUsableSizeRef.current = hasUsableSize(container);
+        createMapIfReady(google);
+      })
+      .catch((error: Error) => {
+        if (cancelled) return;
+        setIsMapLoaded(true);
+        setNotice(error.message);
+      });
+
+    return () => {
+      cancelled = true;
+      clearFitTimeouts();
+      resizeObserver?.disconnect();
+      listenersRef.current.forEach((listener) => listener.remove());
+      listenersRef.current = [];
+      routeLinesRef.current.forEach((line) => line.setMap(null));
+      routeLinesRef.current = [];
+      markersRef.current.forEach((marker) => (marker.map = null));
+      markersRef.current = [];
+      if (selectedPoiMarkerRef.current) {
+        selectedPoiMarkerRef.current.map = null;
+      }
+      selectedPoiMarkerRef.current = null;
+      mapRef.current = null;
+    };
+  }, [clearFitTimeouts, fitRouteAfterLayoutSettles, updateMarkers, updateRoute]);
 
   useEffect(() => {
     const map = mapRef.current;
+    const maps = mapsRef.current;
+    if (!map || !maps) return;
+
+    updateRoute(map, maps, points);
+    updateMarkers(map, maps, points, selectedActivityId);
+
+    const fitKey = createRouteKey(routeKey ?? "route", points);
+    if (lastAutoFitKeyRef.current !== fitKey) {
+      lastAutoFitKeyRef.current = fitKey;
+      fitRouteAfterLayoutSettles(points);
+    }
+  }, [fitRouteAfterLayoutSettles, points, routeKey, selectedActivityId, updateMarkers, updateRoute]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
     const selectedPoint = points.find((point) => point.activityId === selectedActivityId);
-    const selectedMarker = selectedActivityId ? markerByActivityRef.current.get(selectedActivityId) : null;
+    if (!selectedPoint) return;
 
-    if (!map) {
-      return;
-    }
-
-    if (!selectedPoint) {
-      markersRef.current.forEach((marker) => marker.getPopup()?.remove());
-      return;
-    }
-
-    map.flyTo({ center: [selectedPoint.longitude, selectedPoint.latitude], zoom: Math.max(map.getZoom(), 13), essential: true });
-    selectedMarker?.getPopup()?.addTo(map);
+    map.panTo({ lat: selectedPoint.latitude, lng: selectedPoint.longitude });
   }, [points, selectedActivityId]);
+
+  useEffect(() => {
+    if (selectedPoiId) return;
+    if (selectedPoiMarkerRef.current) {
+      selectedPoiMarkerRef.current.map = null;
+    }
+    selectedPoiMarkerRef.current = null;
+  }, [selectedPoiId]);
 
   return (
     <>
       <div ref={containerRef} className="absolute inset-0 h-full w-full bg-slate-950" />
-      <style>{`
-        .travelplanio-map-popup .maplibregl-popup-content {
-          background: rgba(2, 6, 23, 0.94);
-          border: 1px solid rgba(255, 255, 255, 0.14);
-          border-radius: 14px;
-          box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
-          color: #ffffff;
-          padding: 0;
-          overflow: hidden;
-          backdrop-filter: blur(14px);
-        }
-        .travelplanio-map-popup .maplibregl-popup-tip {
-          border-top-color: rgba(2, 6, 23, 0.94);
-          border-bottom-color: rgba(2, 6, 23, 0.94);
-        }
-        .travelplanio-popup-content {
-          max-width: 220px;
-          padding: 12px 14px;
-        }
-        .travelplanio-popup-eyebrow {
-          margin: 0 0 4px;
-          color: #22d3ee;
-          font-size: 11px;
-          font-weight: 700;
-          letter-spacing: 0.08em;
-          text-transform: uppercase;
-        }
-        .travelplanio-popup-title {
-          margin: 0;
-          color: #ffffff;
-          font-size: 13px;
-          font-weight: 750;
-          line-height: 1.35;
-        }
-      `}</style>
+      <button
+        type="button"
+        onClick={() => {
+          clearFitTimeouts();
+          fitRouteBounds(pointsRef.current);
+        }}
+        className="absolute right-14 top-2.5 z-10 rounded-md border border-white/10 bg-white px-3 py-2 text-xs font-bold text-slate-900 shadow-lg transition-colors hover:bg-cyan-50"
+      >
+        Center route
+      </button>
       {!isMapLoaded ? <MapLoadingOverlay copy={copy} /> : null}
       {notice ? <div className="absolute inset-x-4 top-4 z-10 rounded-lg border bg-background/90 p-3 text-xs text-muted-foreground shadow-lg">{notice}</div> : null}
+      {!points.length ? <div className="absolute inset-x-4 bottom-4 rounded-lg border bg-background/90 p-4 text-sm text-muted-foreground shadow-lg">{emptyLabel ?? copy.noCoordinates}</div> : null}
     </>
   );
 }
 
-export function ItineraryMap({ points, selectedActivityId, onSelectActivity, onClearSelection, emptyLabel }: ItineraryMapProps) {
-  const configuredProvider = process.env.NEXT_PUBLIC_MAP_PROVIDER?.trim().toLowerCase();
-  const styleUrl = resolveMapTilerStyleUrl();
+export function ItineraryMap(props: ItineraryMapProps) {
   const copy = getDictionary("en").itinerary;
 
   return (
     <div className="relative h-full min-h-[360px] overflow-hidden rounded-none border-0 bg-muted lg:h-full">
-      {configuredProvider === "leaflet" ? (
-        <LeafletItineraryMap points={points} selectedActivityId={selectedActivityId} onSelectActivity={onSelectActivity} onClearSelection={onClearSelection} fallbackLabel={copy.leafletFallback} pinsLabel={copy.pins} fallbackReason={copy.mapProviderLeaflet} />
-      ) : (
-        <MapLibreItineraryMap points={points} selectedActivityId={selectedActivityId} onSelectActivity={onSelectActivity} onClearSelection={onClearSelection} styleUrl={styleUrl} copy={copy} />
-      )}
-      {!points.length ? <div className="absolute inset-x-4 bottom-4 rounded-lg border bg-background/90 p-4 text-sm text-muted-foreground shadow-lg">{emptyLabel ?? copy.noCoordinates}</div> : null}
+      <GoogleItineraryMap {...props} copy={copy} />
     </div>
   );
 }

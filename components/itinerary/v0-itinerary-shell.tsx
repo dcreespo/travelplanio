@@ -1,36 +1,41 @@
 "use client";
 
 import Link from "next/link";
-import type { HTMLAttributes, ReactNode } from "react";
-import { useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import type { HTMLAttributes, KeyboardEvent, ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { arrayMove, SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
-  ArrowDown,
-  ArrowUp,
   Calendar,
   Check,
   ChevronLeft,
+  ChevronRight,
   Clock,
   Copy,
   GripVertical,
   ExternalLink,
+  Globe,
   Heart,
   Lock,
   MapPin,
+  MoreVertical,
   Pencil,
+  Phone,
   Plus,
+  Route,
   Share2,
+  Sparkles,
+  Star,
   Trash2,
   UtensilsCrossed,
   X,
 } from "lucide-react";
 
 import { ItineraryMap, isValidMapPoint } from "@/components/itinerary/itinerary-map";
-import type { MapPoint } from "@/components/itinerary/map-types";
+import type { MapPoi, MapPoint } from "@/components/itinerary/map-types";
 import type { ItineraryActivity, ItineraryDay, ItineraryViewModel } from "@/components/itinerary/types";
 import { AccountControls } from "@/components/navigation/account-controls";
 import { PhotoAttribution, PlaceImage } from "@/components/travel/place-image";
@@ -39,17 +44,18 @@ import { formatDestinationLabel } from "@/lib/format/destination";
 import { cn } from "@/lib/utils";
 import {
   addActivityAction,
+  addPoiToTripAction,
   addDayAction,
   deleteActivityAction,
   deleteDayAction,
   deleteItineraryAction,
   reorderActivitiesAction,
   toggleItineraryFavoriteAction,
-  updateActivityAction,
   updateDayAction,
   updateItineraryTitleAction,
   updateShareAction,
 } from "@/lib/itinerary/mutations";
+import type { ActivityTransferEstimate } from "@/components/itinerary/types";
 
 const SLOT_LABELS: Record<ItineraryActivity["time_slot"], string> = {
   morning: "Morning",
@@ -104,6 +110,7 @@ function buildDayMapPoints(day: ItineraryDay | undefined, activities: ItineraryA
     .map((activity, index) => ({
       id: `${day.id}-${activity.id}`,
       activityId: activity.id,
+      googlePlaceId: activity.google_place_id,
       dayId: day.id,
       label: String(index + 1),
       title: activity.title,
@@ -115,7 +122,7 @@ function buildDayMapPoints(day: ItineraryDay | undefined, activities: ItineraryA
     }));
 }
 
-function getApproxWalkingMinutes(from: ItineraryActivity, to: ItineraryActivity) {
+function getApproxTransferFallback(from: ItineraryActivity, to: ItineraryActivity): { minutes: number; mode: ActivityTransferEstimate["travel_mode"]; approximate: true } | null {
   if (!isValidMapPoint(from.latitude, from.longitude) || !isValidMapPoint(to.latitude, to.longitude)) {
     return null;
   }
@@ -128,31 +135,69 @@ function getApproxWalkingMinutes(from: ItineraryActivity, to: ItineraryActivity)
   const deltaLng = toRadians((to.longitude as number) - (from.longitude as number));
   const haversine = Math.sin(deltaLat / 2) ** 2 + Math.cos(fromLat) * Math.cos(toLat) * Math.sin(deltaLng / 2) ** 2;
   const distanceKm = 2 * earthRadiusKm * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
-  const walkingSpeedKmh = 4.8;
   const routeFactor = 1.25;
-  return Math.max(1, Math.round(((distanceKm * routeFactor) / walkingSpeedKmh) * 60));
+  const routeDistanceKm = distanceKm * routeFactor;
+  const walkingMinutes = Math.max(1, Math.round((routeDistanceKm / 4.8) * 60));
+
+  if (walkingMinutes <= 30) {
+    return { minutes: walkingMinutes, mode: "walking", approximate: true };
+  }
+
+  const transitMinutes = Math.max(8, Math.round((routeDistanceKm / 22) * 60 + 8));
+  if (transitMinutes <= 90) {
+    return { minutes: transitMinutes, mode: "transit", approximate: true };
+  }
+
+  return { minutes: Math.max(10, Math.round((routeDistanceKm / 38) * 60 + 6)), mode: "driving", approximate: true };
 }
 
 function getActivityDurationMinutes(activities: ItineraryActivity[]) {
   return activities.reduce((total, activity) => total + (activity.estimated_duration_minutes ?? 0), 0);
 }
 
-function getWalkingDurationMinutes(activities: ItineraryActivity[]) {
+function getTransferDurationMinutes(activities: ItineraryActivity[], transferEstimates: ActivityTransferEstimate[] = []) {
   return activities.reduce((total, activity, index) => {
     const nextActivity = activities[index + 1];
     if (!nextActivity) return total;
-    return total + (getApproxWalkingMinutes(activity, nextActivity) ?? 0);
+    const estimate = transferEstimates.find((transfer) => transfer.from_activity_id === activity.id && transfer.to_activity_id === nextActivity.id);
+    if (estimate) {
+      return total + Math.max(1, Math.round(estimate.duration_seconds / 60));
+    }
+    return total + (getApproxTransferFallback(activity, nextActivity)?.minutes ?? 0);
   }, 0);
 }
 
-function getDayStats(activities: ItineraryActivity[]) {
+function getDayStats(activities: ItineraryActivity[], transferEstimates: ActivityTransferEstimate[] = []) {
   const activityMinutes = getActivityDurationMinutes(activities);
-  const walkingMinutes = getWalkingDurationMinutes(activities);
+  const transferMinutes = getTransferDurationMinutes(activities, transferEstimates);
 
   return {
     stops: activities.length,
-    totalMinutes: activityMinutes + walkingMinutes,
+    totalMinutes: activityMinutes + transferMinutes,
   };
+}
+
+function getTransferEstimate(from: ItineraryActivity, to: ItineraryActivity, transferEstimates: ActivityTransferEstimate[] = []) {
+  return transferEstimates.find((transfer) => transfer.from_activity_id === from.id && transfer.to_activity_id === to.id) ?? null;
+}
+
+function getTransferMinutes(from: ItineraryActivity, to: ItineraryActivity, transferEstimates: ActivityTransferEstimate[] = []) {
+  const estimate = getTransferEstimate(from, to, transferEstimates);
+  if (estimate) {
+    const estimatedMinutes = Math.max(1, Math.round(estimate.duration_seconds / 60));
+    if (estimate.travel_mode === "walking" && estimatedMinutes > 30) {
+      return getApproxTransferFallback(from, to)?.minutes ?? estimatedMinutes;
+    }
+    return estimatedMinutes;
+  }
+  return getApproxTransferFallback(from, to)?.minutes ?? null;
+}
+
+function getTransferMode(from: ItineraryActivity, to: ItineraryActivity, estimate: ActivityTransferEstimate | null) {
+  if (estimate?.travel_mode === "walking" && Math.round(estimate.duration_seconds / 60) > 30) {
+    return getApproxTransferFallback(from, to)?.mode ?? "driving";
+  }
+  return estimate?.travel_mode ?? getApproxTransferFallback(from, to)?.mode ?? null;
 }
 
 function formatStopCount(stops: number) {
@@ -184,17 +229,20 @@ function addLocalDays(date: string, days: number) {
 }
 
 function activityPatchFromForm(formData: FormData): Partial<ItineraryActivity> {
-  const durationValue = Number.parseInt(String(formData.get("estimatedDurationMinutes") ?? ""), 10);
+  const googlePlaceId = String(formData.get("googlePlaceId") ?? "").trim() || null;
+  const placeName = String(formData.get("placeName") ?? "").trim();
+  const address = String(formData.get("address") ?? "").trim();
   return {
-    title: String(formData.get("title") ?? "").trim(),
-    description: String(formData.get("description") ?? "").trim() || null,
-    category: String(formData.get("category") ?? "").trim() || null,
-    notes: String(formData.get("notes") ?? "").trim() || null,
-    place_name: String(formData.get("placeName") ?? "").trim() || null,
-    address: String(formData.get("address") ?? "").trim() || null,
-    activity_type: String(formData.get("activityType") ?? "activity") as ItineraryActivity["activity_type"],
-    time_slot: String(formData.get("timeSlot") ?? "afternoon") as ItineraryActivity["time_slot"],
-    estimated_duration_minutes: Number.isFinite(durationValue) && durationValue > 0 ? durationValue : null,
+    title: placeName,
+    description: address ? `Visit ${placeName} at ${address}.` : `Visit ${placeName}.`,
+    category: null,
+    notes: null,
+    place_name: placeName || null,
+    address: address || null,
+    google_place_id: googlePlaceId,
+    activity_type: "activity",
+    time_slot: "afternoon",
+    estimated_duration_minutes: null,
   };
 }
 
@@ -204,21 +252,46 @@ type AccountProfile = {
   email?: string | null;
 } | null;
 
-export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode = false, accountProfile = null }: { itinerary: ItineraryViewModel; readonly?: boolean; initialEditMode?: boolean; accountProfile?: AccountProfile }) {
+type MapPoiDetails = MapPoi & {
+  phone: string | null;
+  website: string | null;
+  googleMapsUrl: string | null;
+  weekdayText: string[];
+  photoReference: string | null;
+  photoAttributionHtml: string | null;
+};
+
+export function V0ItineraryShell({
+  itinerary,
+  readonly = false,
+  accountProfile = null,
+  demo = false,
+}: {
+  itinerary: ItineraryViewModel;
+  readonly?: boolean;
+  initialEditMode?: boolean;
+  accountProfile?: AccountProfile;
+  demo?: boolean;
+}) {
   const router = useRouter();
   const sortedDayModels = useMemo(() => sortDays(itinerary.days), [itinerary.days]);
   const [activeDayId, setActiveDayId] = useState(() => sortedDayModels[0]?.id ?? "");
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
-  const [isEditing, setIsEditing] = useState(initialEditMode && !readonly);
+  const isEditing = !readonly && !demo;
   const [shareOpen, setShareOpen] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editingTripTitle, setEditingTripTitle] = useState(false);
   const [editingDay, setEditingDay] = useState(false);
-  const [editingActivityId, setEditingActivityId] = useState<string | null>(null);
   const [addingActivity, setAddingActivity] = useState(false);
   const [confirmDayDelete, setConfirmDayDelete] = useState(false);
   const [confirmActivityDeleteId, setConfirmActivityDeleteId] = useState<string | null>(null);
+  const [selectedPoi, setSelectedPoi] = useState<MapPoi | null>(null);
+  const [selectedPoiDetails, setSelectedPoiDetails] = useState<MapPoiDetails | null>(null);
+  const [selectedActivityDetails, setSelectedActivityDetails] = useState<MapPoiDetails | null>(null);
+  const [isPoiDetailsLoading, setIsPoiDetailsLoading] = useState(false);
+  const [isActivityDetailsLoading, setIsActivityDetailsLoading] = useState(false);
+  const [isAddingPoi, setIsAddingPoi] = useState(false);
   const [optimisticTitle, setOptimisticTitle] = useState(itinerary.title);
   const [optimisticDays, setOptimisticDays] = useState<Record<string, Partial<Pick<ItineraryDay, "title" | "summary" | "date">>>>({});
   const [optimisticActivities, setOptimisticActivities] = useState<Record<string, Partial<ItineraryActivity>>>({});
@@ -233,6 +306,7 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
   const [optimisticDeleting, setOptimisticDeleting] = useOptimistic(false, (_current, next: boolean) => next);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const itineraryScrollRef = useRef<HTMLDivElement | null>(null);
+  const dayTabsRef = useRef<HTMLDivElement | null>(null);
   const pendingActiveDayNumberRef = useRef<number | null>(null);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
 
@@ -248,12 +322,28 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
 
       setOptimisticAddedDays([]);
       setOptimisticAddedActivities({});
+      setOptimisticActivities({});
+      setOptimisticDays({});
       setOptimisticDeletedDayIds([]);
       setOptimisticDeletedActivityIds([]);
     });
 
     return () => window.clearTimeout(timeoutId);
   }, [sortedDayModels]);
+
+  useEffect(() => {
+    if (!confirmActivityDeleteId) return;
+
+    function resetActivityDeleteConfirmation(event: PointerEvent) {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      if (target.closest("[data-activity-delete-confirm], [data-activity-delete-trigger]")) return;
+      setConfirmActivityDeleteId(null);
+    }
+
+    document.addEventListener("pointerdown", resetActivityDeleteConfirmation, true);
+    return () => document.removeEventListener("pointerdown", resetActivityDeleteConfirmation, true);
+  }, [confirmActivityDeleteId]);
 
   const sortedDays = useMemo(
     () =>
@@ -290,17 +380,17 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
       new Map(
         sortedDays.map((day) => {
           const dayActivities = day.id === activeDay?.id ? activities : getEffectiveDayActivities(day);
-          return [day.id, getDayStats(dayActivities)];
+          return [day.id, getDayStats(dayActivities, day.transfer_estimates)];
         }),
       ),
     [activeDay?.id, activities, getEffectiveDayActivities, sortedDays],
   );
-  const activeDayStats = activeDay ? (dayStatsById.get(activeDay.id) ?? getDayStats(activities)) : getDayStats([]);
+  const activeDayStats = activeDay ? (dayStatsById.get(activeDay.id) ?? getDayStats(activities, activeDay.transfer_estimates)) : getDayStats([]);
   const tripStats = useMemo(
     () =>
       sortedDays.reduce(
         (stats, day) => {
-          const dayStats = dayStatsById.get(day.id) ?? getDayStats([]);
+          const dayStats = dayStatsById.get(day.id) ?? getDayStats([], day.transfer_estimates);
           return {
             days: stats.days + 1,
             stops: stats.stops + dayStats.stops,
@@ -317,7 +407,70 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
   const canDeleteDay = sortedDays.length > 1;
   const canAddActivity = activities.length < 8;
 
+  useEffect(() => {
+    if (!selectedActivity?.google_place_id) {
+      const timeoutId = window.setTimeout(() => {
+        setSelectedActivityDetails(selectedActivity ? getActivityDetailsFallback(selectedActivity) : null);
+        setIsActivityDetailsLoading(false);
+      });
+      return () => window.clearTimeout(timeoutId);
+    }
+
+    let cancelled = false;
+    const activity = selectedActivity;
+
+    async function loadSelectedActivityDetails() {
+      setSelectedActivityDetails(null);
+      setIsActivityDetailsLoading(true);
+
+      try {
+        const params = new URLSearchParams({ itineraryId: itinerary.id, placeId: activity.google_place_id ?? "" });
+        const response = await fetch(`/api/places/pois?${params.toString()}`);
+        const payload = (await response.json()) as { poi?: MapPoiDetails | null };
+        if (!cancelled) {
+          setSelectedActivityDetails(payload.poi ?? getActivityDetailsFallback(activity));
+        }
+      } catch {
+        if (!cancelled) {
+          setSelectedActivityDetails(getActivityDetailsFallback(activity));
+        }
+      } finally {
+        if (!cancelled) {
+          setIsActivityDetailsLoading(false);
+        }
+      }
+    }
+
+    loadSelectedActivityDetails();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [itinerary.id, selectedActivity]);
+
+  async function selectPoi(poi: MapPoi) {
+    setSelectedActivityId(null);
+    setSelectedActivityDetails(null);
+    setSelectedPoi(poi);
+    setSelectedPoiDetails(null);
+    setIsPoiDetailsLoading(true);
+
+    try {
+      const params = new URLSearchParams({ itineraryId: itinerary.id, placeId: poi.placeId });
+      const response = await fetch(`/api/places/pois?${params.toString()}`);
+      const payload = (await response.json()) as { poi?: MapPoiDetails | null };
+      setSelectedPoiDetails(payload.poi ?? { ...poi, phone: null, website: null, googleMapsUrl: null, weekdayText: [], photoReference: null, photoAttributionHtml: null });
+    } catch {
+      setSelectedPoiDetails({ ...poi, phone: null, website: null, googleMapsUrl: null, weekdayText: [], photoReference: null, photoAttributionHtml: null });
+    } finally {
+      setIsPoiDetailsLoading(false);
+    }
+  }
+
   function selectActivity(activityId: string) {
+    setSelectedPoi(null);
+    setSelectedPoiDetails(null);
+
     if (selectedActivityId === activityId) {
       setSelectedActivityId(null);
       return;
@@ -350,19 +503,6 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
     });
   }
 
-  function reorderActivity(activityId: string, targetIndex: number) {
-    if (!activeDay) return;
-    const currentIds = activities.map((activity) => activity.id);
-    const currentIndex = currentIds.indexOf(activityId);
-    if (currentIndex < 0 || targetIndex < 0 || targetIndex >= currentIds.length || currentIndex === targetIndex) return;
-
-    const nextIds = [...currentIds];
-    nextIds.splice(currentIndex, 1);
-    nextIds.splice(targetIndex, 0, activityId);
-    setDraftOrderByDay((current) => ({ ...current, [activeDay.id]: nextIds }));
-    persistActivityOrder(activeDay.id, nextIds);
-  }
-
   function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event;
     if (!activeDay || !over || active.id === over.id) return;
@@ -383,10 +523,8 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
 
   async function saveTripTitle(formData: FormData) {
     const nextTitle = String(formData.get("title") ?? itinerary.title).trim() || itinerary.title;
-    runTitleViewTransition(() => {
-      setOptimisticTitle(nextTitle);
-      setEditingTripTitle(false);
-    });
+    setOptimisticTitle(nextTitle);
+    setEditingTripTitle(false);
     await runAndRefresh(updateItineraryTitleAction, formData);
   }
 
@@ -404,16 +542,6 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
     await runAndRefresh(updateDayAction, formData);
   }
 
-  async function saveActivity(formData: FormData, after: () => void) {
-    const activityId = String(formData.get("activityId") ?? "");
-    setOptimisticActivities((current) => ({
-      ...current,
-      [activityId]: activityPatchFromForm(formData),
-    }));
-    after();
-    await runAndRefresh(updateActivityAction, formData);
-  }
-
   async function addDayOptimistically(formData: FormData) {
     if (!canAddDay) return;
     const dayNumber = sortedDays.length + 1;
@@ -425,6 +553,7 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
       summary: null,
       sort_order: sortedDays.length,
       activities: [],
+      transfer_estimates: [],
     };
 
     setOptimisticAddedDays((current) => [...current, optimisticDay]);
@@ -491,59 +620,43 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
     router.refresh();
   }
 
-  function exitEditMode() {
-    setIsEditing(false);
-    setEditingTripTitle(false);
-    setEditingDay(false);
-    setEditingActivityId(null);
-    setAddingActivity(false);
-    setConfirmDayDelete(false);
-    setConfirmActivityDeleteId(null);
+  async function addPoiToTrip(formData: FormData) {
+    const dayId = String(formData.get("dayId") ?? "");
+    setIsAddingPoi(true);
+    try {
+      await addPoiToTripAction(formData);
+      setSelectedPoi(null);
+      setSelectedPoiDetails(null);
+      if (dayId) {
+        setActiveDayId(dayId);
+      }
+      router.refresh();
+    } finally {
+      setIsAddingPoi(false);
+    }
   }
 
-  function toggleEditMode() {
-    if (isEditing) {
-      exitEditMode();
-      return;
-    }
+  function scrollDayTabs(direction: "previous" | "next") {
+    const container = dayTabsRef.current;
+    if (!container) return;
 
-    setIsEditing(true);
-  }
-
-  function runTitleViewTransition(update: () => void) {
-    const transitionDocument = document as Document & { startViewTransition?: (callback: () => void) => void };
-
-    if (transitionDocument.startViewTransition) {
-      transitionDocument.startViewTransition(update);
-      return;
-    }
-
-    update();
+    const distance = Math.max(180, Math.round(container.clientWidth * 0.7));
+    container.scrollBy({
+      left: direction === "previous" ? -distance : distance,
+      behavior: "smooth",
+    });
   }
 
   return (
-    <div className={cn("min-h-screen bg-background text-foreground [--edit-banner-height:0px]", isEditing ? "[--edit-banner-height:64px] sm:[--edit-banner-height:76px]" : null)}>
-      {isEditing ? (
-        <div className="sticky top-0 z-[70] flex min-h-[64px] overflow-hidden border-b border-amber-500/25 bg-background px-4 py-2 text-amber-100 shadow-lg shadow-black/20 sm:min-h-[76px] sm:px-8 sm:py-3">
-          <div className="mx-auto grid w-full max-w-none grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-            <div className="min-w-0">
-              <p className="text-sm font-semibold">Editing itinerary</p>
-              <p className="mt-0.5 truncate text-xs text-amber-100/70 sm:whitespace-normal">Changes save immediately. Drag stops, edit details, or add days and activities.</p>
-            </div>
-            <Button type="button" size="sm" className="shrink-0 bg-amber-400 text-black hover:bg-amber-300" onClick={exitEditMode}>
-              Done editing
-            </Button>
-          </div>
-        </div>
-      ) : null}
+    <div className="min-h-screen bg-background text-foreground [--edit-banner-height:0px]">
       <div className="grid min-h-[calc(100dvh-var(--edit-banner-height))] w-full min-w-0 overflow-x-hidden bg-background lg:h-[calc(100dvh-var(--edit-banner-height))] lg:overflow-hidden lg:grid-cols-[minmax(560px,680px)_1fr]">
         <section className={cn("min-w-0 flex flex-col border-r border-border bg-background lg:h-[calc(100dvh-var(--edit-banner-height))] lg:min-h-0 lg:overflow-hidden", mobileView === "map" ? "min-h-0" : "min-h-[calc(100dvh-var(--edit-banner-height))]")}>
           <div className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur-xl">
             <div className="space-y-3 px-4 py-3 sm:px-8">
               <div className="flex items-center justify-between gap-3">
-                <Link href="/app" className="inline-flex min-w-0 items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
+                <Link href={demo ? "/" : "/app"} className="inline-flex min-w-0 items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
                   <ChevronLeft className="h-4 w-4" />
-                  My Trips
+                  {demo ? "Back to landing" : "My Trips"}
                 </Link>
                 <div className="flex shrink-0 items-center gap-1">
                   {!readonly ? (
@@ -563,7 +676,13 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
                     <span className="rounded-full border border-border bg-secondary px-3 py-1 text-xs text-muted-foreground">Read-only</span>
                   )}
 
-                  <div className="relative">
+                  {!readonly && !demo ? (
+                    <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground hover:bg-primary/10 hover:text-primary focus-visible:bg-primary/10" aria-label="AI trip tools">
+                      <Sparkles className="h-4 w-4" />
+                    </Button>
+                  ) : null}
+
+                  {!demo ? <div className="relative">
                     <button
                       type="button"
                       onClick={() => {
@@ -586,13 +705,10 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
                         </BottomSheet>
                       </>
                     ) : null}
-                  </div>
+                  </div> : null}
 
                   {!readonly ? (
                     <>
-                      <Button type="button" variant="ghost" size="icon-sm" onClick={toggleEditMode} className={cn(isEditing ? "border border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/20 hover:text-amber-200" : "text-muted-foreground hover:bg-secondary hover:text-foreground")} aria-label={isEditing ? "Exit edit mode" : "Edit itinerary"}>
-                        <Pencil className="h-4 w-4" />
-                      </Button>
                       <div className="relative">
                         <Button
                           type="button"
@@ -627,7 +743,24 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
 
               <div>
                 <div className="mb-3 flex items-center gap-2">
-                  {readonly ? <span className="rounded-full border border-border bg-secondary px-3 py-1 text-xs text-muted-foreground">Shared itinerary</span> : null}
+                  {demo ? (
+                    <div className="flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/10 px-4 py-3">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                          <Route className="h-4 w-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-foreground">Example trip</p>
+                          <p className="text-xs text-muted-foreground">Explore a read-only Travelplanio itinerary.</p>
+                        </div>
+                      </div>
+                      <Button asChild size="sm" className="shrink-0 bg-primary text-primary-foreground hover:bg-primary/90">
+                        <Link href="/new">Create your own</Link>
+                      </Button>
+                    </div>
+                  ) : readonly ? (
+                    <span className="rounded-full border border-border bg-secondary px-3 py-1 text-xs text-muted-foreground">Shared itinerary</span>
+                  ) : null}
                 </div>
                 {isEditing && editingTripTitle ? (
                   <form action={saveTripTitle} className="flex gap-2">
@@ -635,7 +768,6 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
                     <input
                       name="title"
                       defaultValue={optimisticTitle}
-                      style={{ viewTransitionName: "trip-title" }}
                       className="min-w-0 flex-1 rounded-xl border border-border bg-secondary px-3 py-2 text-2xl font-bold tracking-tight outline-none transition-all duration-300 focus:border-primary"
                     />
                     <Button type="submit" size="icon-sm" aria-label="Save trip title">
@@ -643,31 +775,38 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
                     </Button>
                   </form>
                 ) : (
-                  <div className="flex min-w-0 items-center gap-2">
-                    <h1 style={{ viewTransitionName: "trip-title" }} className="min-w-0 flex-1 text-2xl font-bold tracking-tight transition-all duration-300">
+                  <div className="group/title flex min-w-0 items-center gap-2">
+                    <h1 className="min-w-0 flex-1 text-2xl font-bold tracking-tight transition-all duration-300">
                       {optimisticTitle}
                     </h1>
                     {isEditing ? (
-                      <Button type="button" variant="ghost" size="icon-sm" onClick={() => runTitleViewTransition(() => setEditingTripTitle(true))} aria-label="Edit trip title">
-                        <Pencil className="h-4 w-4" />
-                      </Button>
+                      <>
+                        <Button type="button" variant="ghost" size="icon-sm" onClick={() => setEditingTripTitle(true)} aria-label="Edit trip title" className="opacity-100 transition-opacity sm:opacity-0 sm:group-hover/title:opacity-100 sm:focus-visible:opacity-100">
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                        <Button type="button" variant="ghost" size="icon-sm" aria-label="AI title tools" className="text-muted-foreground opacity-100 transition-opacity hover:bg-primary/10 hover:text-primary sm:opacity-0 sm:group-hover/title:opacity-100 sm:focus-visible:opacity-100">
+                          <Sparkles className="h-4 w-4" />
+                        </Button>
+                      </>
                     ) : null}
                   </div>
                 )}
-                <div className="mt-2 grid min-w-0 gap-2 text-sm text-muted-foreground sm:flex sm:flex-wrap sm:items-center sm:gap-3">
-                  <span className="inline-flex min-w-0 items-center gap-1.5">
-                    <MapPin className="h-4 w-4 shrink-0 text-primary" />
-                    <span className="truncate">{displayDestination}</span>
-                  </span>
-                  <span className="inline-flex min-w-0 items-center gap-1.5">
-                    <Calendar className="h-4 w-4 shrink-0" />
-                    {formatTripDates(itinerary)}
-                  </span>
-                </div>
-                <div className="mt-2 flex flex-wrap gap-1.5 text-xs text-muted-foreground">
-                  <Metric value={`${tripStats.days} ${tripStats.days === 1 ? "day" : "days"}`} />
-                  <Metric value={formatStopCount(tripStats.stops)} />
-                  <Metric value={`~${formatDurationMinutes(tripStats.totalMinutes)} total`} accent />
+                <div className="mt-2 flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
+                  <div className="grid min-w-0 gap-2 text-sm text-muted-foreground sm:flex sm:flex-wrap sm:items-center sm:gap-3 lg:flex-1">
+                    <span className="inline-flex min-w-0 items-center gap-1.5">
+                      <MapPin className="h-4 w-4 shrink-0 text-primary" />
+                      <span className="truncate">{displayDestination}</span>
+                    </span>
+                    <span className="inline-flex min-w-0 items-center gap-1.5">
+                      <Calendar className="h-4 w-4 shrink-0" />
+                      {formatTripDates(itinerary)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 text-xs text-muted-foreground lg:ml-auto lg:shrink-0 lg:justify-end">
+                    <Metric value={`${tripStats.days} ${tripStats.days === 1 ? "day" : "days"}`} />
+                    <Metric value={formatStopCount(tripStats.stops)} />
+                    <Metric value={`~${formatDurationMinutes(tripStats.totalMinutes)} total`} accent />
+                  </div>
                 </div>
               </div>
 
@@ -683,44 +822,64 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
               </div>
             </div>
 
-            <div className="scrollbar-hide flex gap-2 overflow-x-auto border-t border-border px-4 py-3 sm:px-8">
-              {sortedDays.map((day) => {
-                const isActive = day.id === activeDay?.id;
-                const dayStats = dayStatsById.get(day.id) ?? getDayStats([]);
-                return (
-                  <button
-                    key={day.id}
-                    type="button"
+            <div className="group/days relative overflow-hidden border-t border-border">
+              <button
+                type="button"
+                onClick={() => scrollDayTabs("previous")}
+                className="absolute left-2 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-background/90 text-muted-foreground opacity-0 shadow-lg backdrop-blur transition-all hover:border-primary/40 hover:text-foreground group-hover/days:opacity-100 group-focus-within/days:opacity-100 lg:flex"
+                aria-label="Scroll days left"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <div ref={dayTabsRef} className="day-tabs-scroll flex gap-2 overflow-x-auto px-4 py-3 sm:px-8 lg:mx-14 lg:px-0">
+                {sortedDays.map((day) => {
+                  const isActive = day.id === activeDay?.id;
+                  const dayStats = dayStatsById.get(day.id) ?? getDayStats([], day.transfer_estimates);
+                  return (
+                    <button
+                      key={day.id}
+                      type="button"
                     onClick={() => {
                       setActiveDayId(day.id);
                       setSelectedActivityId(null);
+                      setSelectedPoi(null);
+                      setSelectedPoiDetails(null);
                     }}
-                    className={cn(
-                      "flex h-14 shrink-0 flex-col justify-center rounded-xl border px-4 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                      isActive ? "border-primary bg-primary text-primary-foreground shadow-lg shadow-primary/15" : dayStats.stops ? "border-border bg-card text-muted-foreground hover:border-primary/50 hover:text-foreground" : "border-dashed border-border bg-card/70 text-muted-foreground hover:border-primary/40 hover:text-foreground",
-                    )}
-                    aria-current={isActive ? "page" : undefined}
-                  >
-                    <span className="text-sm font-semibold leading-none">Day {day.day_number}</span>
-                    <span className={cn("mt-1 max-w-28 truncate text-xs font-medium leading-none", isActive ? "text-primary-foreground/75" : dayStats.stops ? "text-muted-foreground" : "text-muted-foreground/70")}>{formatDayTabMeta(day, dayStats)}</span>
-                  </button>
-                );
-              })}
-              {!readonly && isEditing ? (
-                <form action={addDayOptimistically}>
-                  <input type="hidden" name="itineraryId" value={itinerary.id} />
-                  <button type="submit" disabled={!canAddDay} title={canAddDay ? "Add day" : "Maximum 7 days"} className="flex h-14 shrink-0 items-center rounded-xl border border-dashed border-amber-500/30 bg-amber-500/10 px-4 text-sm font-semibold text-amber-200 transition-colors hover:border-amber-500/60 hover:bg-amber-500/15 hover:text-amber-100 disabled:cursor-not-allowed disabled:opacity-50">
-                    <Plus className="mr-1 inline h-4 w-4" />
-                    Add Day {!canAddDay ? <span className="ml-1 text-[10px] uppercase tracking-wide">Max</span> : null}
-                  </button>
-                </form>
-              ) : null}
+                      className={cn(
+                        "flex h-14 shrink-0 flex-col justify-center rounded-xl border px-4 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                        isActive ? "border-primary bg-primary text-primary-foreground shadow-lg shadow-primary/15" : dayStats.stops ? "border-border bg-card text-muted-foreground hover:border-primary/50 hover:text-foreground" : "border-dashed border-border bg-card/70 text-muted-foreground hover:border-primary/40 hover:text-foreground",
+                      )}
+                      aria-current={isActive ? "page" : undefined}
+                    >
+                      <span className="text-sm font-semibold leading-none">Day {day.day_number}</span>
+                      <span className={cn("mt-1 max-w-28 truncate text-xs font-medium leading-none", isActive ? "text-primary-foreground/75" : dayStats.stops ? "text-muted-foreground" : "text-muted-foreground/70")}>{formatDayTabMeta(day, dayStats)}</span>
+                    </button>
+                  );
+                })}
+                {!readonly && isEditing ? (
+                  <form action={addDayOptimistically} className="opacity-100 transition-opacity sm:opacity-0 sm:group-hover/days:opacity-100 sm:focus-within:opacity-100">
+                    <input type="hidden" name="itineraryId" value={itinerary.id} />
+                    <button type="submit" disabled={!canAddDay} title={canAddDay ? "Add day" : "Maximum 7 days"} className="flex h-14 shrink-0 items-center rounded-xl border border-dashed border-amber-500/30 bg-amber-500/10 px-4 text-sm font-semibold text-amber-200 transition-colors hover:border-amber-500/60 hover:bg-amber-500/15 hover:text-amber-100 disabled:cursor-not-allowed disabled:opacity-50">
+                      <Plus className="mr-1 inline h-4 w-4" />
+                      Add Day {!canAddDay ? <span className="ml-1 text-[10px] uppercase tracking-wide">Max</span> : null}
+                    </button>
+                  </form>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                onClick={() => scrollDayTabs("next")}
+                className="absolute right-2 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-background/90 text-muted-foreground opacity-0 shadow-lg backdrop-blur transition-all hover:border-primary/40 hover:text-foreground group-hover/days:opacity-100 group-focus-within/days:opacity-100 lg:flex"
+                aria-label="Scroll days right"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
             </div>
           </div>
 
           <div ref={itineraryScrollRef} className={cn("min-h-0 flex-1 overflow-y-auto", mobileView === "map" ? "hidden lg:block" : "block")} onClick={() => setSelectedActivityId(null)}>
             <div className="space-y-4 px-4 py-6 sm:px-8">
-              <section className="rounded-2xl border border-border bg-card/80 p-4 shadow-lg shadow-black/10">
+              <section className="group/day-summary rounded-2xl border border-border bg-card/80 p-4 shadow-lg shadow-black/10">
                 <div className="flex min-w-0 items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs font-medium uppercase tracking-wide text-primary">Day {activeDay?.day_number ?? 1}</p>
@@ -728,14 +887,16 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
                     <p className="mt-1 text-sm text-muted-foreground">{formatDaySummaryMeta(activeDay, activeDayStats)}</p>
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-                    {activeDayStats.stops ? <div className="rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">{mapPoints.length} mapped</div> : null}
                     {isEditing && activeDay ? (
                       <>
-                        <Button type="button" variant="ghost" size="icon-sm" onClick={() => setEditingDay((current) => !current)} aria-label="Edit day">
+                        <Button type="button" variant="ghost" size="icon-sm" onClick={() => setEditingDay((current) => !current)} aria-label="Edit day" className="opacity-100 transition-opacity sm:opacity-0 sm:group-hover/day-summary:opacity-100 sm:focus-visible:opacity-100">
                           <Pencil className="h-4 w-4" />
                         </Button>
+                        <Button type="button" variant="ghost" size="icon-sm" aria-label="AI day tools" className="text-muted-foreground opacity-100 transition-opacity hover:bg-primary/10 hover:text-primary sm:opacity-0 sm:group-hover/day-summary:opacity-100 sm:focus-visible:opacity-100">
+                          <Sparkles className="h-4 w-4" />
+                        </Button>
                         <div className="relative">
-                          <Button type="button" variant="ghost" size="icon-sm" disabled={!canDeleteDay} onClick={() => setConfirmDayDelete((current) => !current)} className="text-muted-foreground hover:bg-red-500/10 hover:text-red-400 disabled:opacity-40" aria-label="Delete day">
+                          <Button type="button" variant="ghost" size="icon-sm" disabled={!canDeleteDay} onClick={() => setConfirmDayDelete((current) => !current)} className="text-muted-foreground opacity-100 transition-opacity hover:bg-red-500/10 hover:text-red-400 disabled:opacity-40 sm:opacity-0 sm:group-hover/day-summary:opacity-100 sm:focus-visible:opacity-100" aria-label="Delete day">
                             <Trash2 className="h-4 w-4" />
                           </Button>
                           {confirmDayDelete ? (
@@ -776,7 +937,7 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
               </section>
 
               <div className="relative space-y-2 before:absolute before:bottom-6 before:left-[18px] before:top-6 before:w-px before:bg-border">
-                <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+                <DndContext id={`itinerary-activities-${itinerary.id}`} sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                   <SortableContext items={activities.map((activity) => activity.id)} strategy={verticalListSortingStrategy}>
                     {activities.map((activity, index) => (
                       <SortableActivityBlock
@@ -785,33 +946,25 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
                         index={index}
                         disabled={!isEditing}
                         isSelected={selectedActivityId === activity.id}
+                        selectedDetails={selectedActivityId === activity.id ? selectedActivityDetails : null}
+                        showStaticHours={demo}
                         isEditing={isEditing}
-                        isEditingActivity={editingActivityId === activity.id}
-                        canMoveUp={index > 0}
-                        canMoveDown={index < activities.length - 1}
                         itineraryId={itinerary.id}
                         refSetter={(node) => {
                           cardRefs.current[activity.id] = node;
                         }}
                         onSelect={() => selectActivity(activity.id)}
-                        onEdit={() => setEditingActivityId(activity.id)}
-                        onCloseEdit={() => setEditingActivityId(null)}
-                        saveActivity={saveActivity}
+                        isConfirmingDelete={confirmActivityDeleteId === activity.id}
                         onConfirmDelete={() => setConfirmActivityDeleteId(activity.id)}
-                        onMoveUp={() => reorderActivity(activity.id, index - 1)}
-                        onMoveDown={() => reorderActivity(activity.id, index + 1)}
+                        onCancelDelete={() => setConfirmActivityDeleteId(null)}
+                        deleteActivity={deleteActivityOptimistically}
                       >
-                        {confirmActivityDeleteId === activity.id ? (
-                          <>
-                            <div className="ml-11 mt-2 hidden w-64 rounded-xl border border-border bg-card p-1 shadow-xl md:block">
-                              <DeleteActivityPanel itineraryId={itinerary.id} activityId={activity.id} onCancel={() => setConfirmActivityDeleteId(null)} onDelete={() => setConfirmActivityDeleteId(null)} deleteActivity={deleteActivityOptimistically} />
-                            </div>
-                            <BottomSheet title="Delete this activity?" onClose={() => setConfirmActivityDeleteId(null)}>
-                              <DeleteActivityPanel itineraryId={itinerary.id} activityId={activity.id} onCancel={() => setConfirmActivityDeleteId(null)} onDelete={() => setConfirmActivityDeleteId(null)} deleteActivity={deleteActivityOptimistically} />
-                            </BottomSheet>
-                          </>
+                        {index < activities.length - 1 ? (
+                          <WalkingConnector
+                            mode={getTransferMode(activity, activities[index + 1], getTransferEstimate(activity, activities[index + 1], activeDay?.transfer_estimates))}
+                            minutes={getTransferMinutes(activity, activities[index + 1], activeDay?.transfer_estimates)}
+                          />
                         ) : null}
-                        {index < activities.length - 1 ? <WalkingConnector minutes={getApproxWalkingMinutes(activity, activities[index + 1])} /> : null}
                       </SortableActivityBlock>
                     ))}
                   </SortableContext>
@@ -831,7 +984,7 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
 
                 {isEditing && activeDay ? (
                   addingActivity ? (
-                    <ActivityCreator itineraryId={itinerary.id} dayId={activeDay.id} onClose={() => setAddingActivity(false)} addActivity={addActivityOptimistically} />
+                    <ActivityCreator itineraryId={itinerary.id} dayId={activeDay.id} destination={displayDestination} onClose={() => setAddingActivity(false)} addActivity={addActivityOptimistically} />
                   ) : activities.length ? (
                     <div className="pl-11">
                       <button type="button" disabled={!canAddActivity} onClick={() => setAddingActivity(true)} className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-amber-500/25 bg-amber-500/5 py-4 text-sm text-amber-200 transition-colors hover:border-amber-500/50 hover:bg-amber-500/10 disabled:cursor-not-allowed disabled:opacity-50">
@@ -850,9 +1003,16 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
           <div className="relative h-[min(620px,calc(100dvh-2rem))] min-h-[420px] overflow-hidden lg:h-[calc(100dvh-var(--edit-banner-height))]">
             <ItineraryMap
               points={mapPoints}
+              selectedPoiId={selectedPoi?.placeId ?? null}
+              routeKey={activeDay?.id ?? "route"}
               selectedActivityId={effectiveSelectedActivityId}
               onSelectActivity={selectActivity}
-              onClearSelection={() => setSelectedActivityId(null)}
+              onSelectPoi={selectPoi}
+              onClearSelection={() => {
+                setSelectedActivityId(null);
+                setSelectedPoi(null);
+                setSelectedPoiDetails(null);
+              }}
               emptyLabel={activeDay ? `No mapped stops for Day ${activeDay.day_number}. Add coordinates or refresh places to map this day.` : "No mapped stops for this day."}
             />
             <div className="pointer-events-none absolute left-4 top-4 max-w-[260px] rounded-xl border border-white/10 bg-black/75 px-4 py-3 text-white shadow-xl backdrop-blur-md">
@@ -861,11 +1021,40 @@ export function V0ItineraryShell({ itinerary, readonly = false, initialEditMode 
               <p className="mt-0.5 text-xs text-white/65">{mapPoints.length} mapped stops</p>
             </div>
             {selectedActivity ? (
-              <div className="pointer-events-none absolute inset-x-4 bottom-4 rounded-xl border border-white/10 bg-black/82 p-4 text-white shadow-xl backdrop-blur-md">
-                <p className="text-xs font-medium uppercase tracking-wide text-primary">Selected stop</p>
-                <p className="mt-1 text-sm font-semibold">{selectedActivity.title}</p>
-                <p className="mt-1 line-clamp-2 text-xs text-white/68">{selectedActivity.address || selectedActivity.place_name || selectedActivity.description}</p>
-              </div>
+              <SelectedActivityDetailsCard
+                activity={selectedActivity}
+                details={selectedActivityDetails}
+                isLoading={isActivityDetailsLoading}
+                readonly={readonly || demo}
+                showStaticHours={demo}
+                itineraryId={itinerary.id}
+                isConfirmingDelete={confirmActivityDeleteId === selectedActivity.id}
+                onConfirmDelete={() => setConfirmActivityDeleteId(selectedActivity.id)}
+                onCancelDelete={() => setConfirmActivityDeleteId(null)}
+                deleteActivity={deleteActivityOptimistically}
+                onClose={() => {
+                  setSelectedActivityId(null);
+                  setConfirmActivityDeleteId(null);
+                }}
+              />
+            ) : null}
+            {selectedPoi ? (
+              <PoiDetailsCard
+                poi={selectedPoi}
+                details={selectedPoiDetails}
+                isLoading={isPoiDetailsLoading}
+                days={sortedDays}
+                dayStatsById={dayStatsById}
+                activeDayId={activeDay?.id ?? ""}
+                readonly={readonly || demo}
+                isAdding={isAddingPoi}
+                itineraryId={itinerary.id}
+                addPoiToTrip={addPoiToTrip}
+                onClose={() => {
+                  setSelectedPoi(null);
+                  setSelectedPoiDetails(null);
+                }}
+              />
             ) : null}
           </div>
         </aside>
@@ -882,14 +1071,460 @@ function Metric({ value, accent = false }: { value: string; accent?: boolean }) 
   );
 }
 
-function WalkingConnector({ minutes }: { minutes: number | null }) {
+function formatPoiType(type: string) {
+  return type.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function stripHtml(value: string | null | undefined) {
+  return value?.replace(/<[^>]*>/g, "").trim() || null;
+}
+
+function getActivityProviderDetails(activity: ItineraryActivity) {
+  const payload = activity.provider_payload as
+    | {
+        types?: string[];
+        rating?: number;
+        user_ratings_total?: number;
+        userRatingsTotal?: number;
+        opening_hours?: { open_now?: boolean; weekday_text?: string[] };
+        regularOpeningHours?: { openNow?: boolean; weekdayDescriptions?: string[] };
+        formatted_phone_number?: string;
+        formattedPhoneNumber?: string;
+        phone?: string;
+        website?: string;
+        url?: string;
+        googleMapsUri?: string;
+      }
+    | null;
+
+  const weekdayText = payload?.opening_hours?.weekday_text ?? payload?.regularOpeningHours?.weekdayDescriptions ?? [];
+
+  return {
+    types: payload?.types ?? [],
+    rating: typeof payload?.rating === "number" ? payload.rating : null,
+    userRatingsTotal: typeof payload?.user_ratings_total === "number" ? payload.user_ratings_total : typeof payload?.userRatingsTotal === "number" ? payload.userRatingsTotal : null,
+    openNow: typeof payload?.opening_hours?.open_now === "boolean" ? payload.opening_hours.open_now : typeof payload?.regularOpeningHours?.openNow === "boolean" ? payload.regularOpeningHours.openNow : null,
+    weekdayText,
+    phone: payload?.formatted_phone_number ?? payload?.formattedPhoneNumber ?? payload?.phone ?? null,
+    website: payload?.website ?? null,
+    googleMapsUrl: payload?.url ?? payload?.googleMapsUri ?? null,
+  };
+}
+
+function getActivityDetailsFallback(activity: ItineraryActivity): MapPoiDetails | null {
+  const providerDetails = getActivityProviderDetails(activity);
+
+  return {
+    placeId: activity.google_place_id ?? activity.id,
+    name: activity.title,
+    address: activity.address ?? activity.place_name ?? null,
+    latitude: isValidMapPoint(activity.latitude, activity.longitude) ? (activity.latitude as number) : 0,
+    longitude: isValidMapPoint(activity.latitude, activity.longitude) ? (activity.longitude as number) : 0,
+    types: providerDetails.types,
+    rating: providerDetails.rating,
+    userRatingsTotal: providerDetails.userRatingsTotal,
+    openNow: providerDetails.openNow,
+    phone: providerDetails.phone,
+    website: providerDetails.website,
+    googleMapsUrl: providerDetails.googleMapsUrl,
+    weekdayText: providerDetails.weekdayText,
+    photoReference: null,
+    photoAttributionHtml: null,
+  };
+}
+
+function SelectedActivityDetailsCard({
+  activity,
+  details,
+  isLoading,
+  readonly,
+  showStaticHours,
+  itineraryId,
+  isConfirmingDelete,
+  onConfirmDelete,
+  onCancelDelete,
+  deleteActivity,
+  onClose,
+}: {
+  activity: ItineraryActivity;
+  details: MapPoiDetails | null;
+  isLoading: boolean;
+  readonly: boolean;
+  showStaticHours: boolean;
+  itineraryId: string;
+  isConfirmingDelete: boolean;
+  onConfirmDelete: () => void;
+  onCancelDelete: () => void;
+  deleteActivity: (formData: FormData, after: () => void) => Promise<void>;
+  onClose: () => void;
+}) {
+  const isMeal = activity.activity_type === "meal";
+  const providerDetails = getActivityProviderDetails(activity);
+  const categories = Array.from(new Set([...(details?.types ?? []), ...providerDetails.types])).filter((type) => !["point_of_interest", "establishment"].includes(type)).slice(0, 3);
+  const attribution = stripHtml(details?.photoAttributionHtml);
+  const rating = details?.rating ?? providerDetails.rating;
+  const reviews = details?.userRatingsTotal ?? providerDetails.userRatingsTotal;
+  const openNow = details?.openNow ?? providerDetails.openNow;
+  const weekdayLine = details?.weekdayText[0] ?? providerDetails.weekdayText[0];
+  const showWeekdayLine = Boolean(weekdayLine);
+  const phone = details?.phone ?? providerDetails.phone;
+  const website = details?.website ?? providerDetails.website;
+  const googleMapsUrl = details?.googleMapsUrl ?? providerDetails.googleMapsUrl;
+
+  if (isLoading || !details) {
+    return (
+      <div className="fixed inset-x-0 bottom-0 z-[80] max-h-[82dvh] overflow-y-auto rounded-t-3xl border border-white/10 bg-black/92 p-4 text-white shadow-2xl backdrop-blur-xl md:absolute md:inset-x-4 md:bottom-4 md:z-20 md:max-h-[72%] md:rounded-2xl">
+        <div className="mb-3 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wide text-primary">Trip stop</p>
+            <div className="mt-2 h-5 w-48 animate-pulse rounded-full bg-white/15" />
+          </div>
+          <button type="button" onClick={onClose} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white/65 transition-colors hover:bg-white/10 hover:text-white" aria-label="Close stop details">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="mb-3 h-28 animate-pulse rounded-xl border border-white/10 bg-gradient-to-br from-white/10 via-cyan-400/10 to-white/5" />
+        <div className="grid gap-2">
+          <div className="h-4 w-28 animate-pulse rounded-full bg-white/12" />
+          <div className="h-4 w-60 animate-pulse rounded-full bg-white/12" />
+          <div className="h-4 w-44 animate-pulse rounded-full bg-white/12" />
+          <div className="h-4 w-52 animate-pulse rounded-full bg-white/12" />
+          {!readonly ? <div className="h-11 w-full animate-pulse rounded-xl bg-red-500/15" /> : null}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-[80] max-h-[82dvh] overflow-y-auto rounded-t-3xl border border-white/10 bg-black/92 p-4 text-white shadow-2xl backdrop-blur-xl md:absolute md:inset-x-4 md:bottom-4 md:z-20 md:max-h-[72%] md:rounded-2xl">
+      <div className="mb-3 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-wide text-primary">Trip stop</p>
+          <h3 className="mt-1 text-lg font-bold leading-tight">{activity.title}</h3>
+        </div>
+        <button type="button" onClick={onClose} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white/65 transition-colors hover:bg-white/10 hover:text-white" aria-label="Close stop details">
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      {activity.image ? (
+        <div className="relative mb-3 h-28 overflow-hidden rounded-xl border border-white/10 bg-white/5">
+          <PlaceImage image={activity.image} alt="" size="selected" className="transition-transform duration-300" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent" />
+          <PhotoAttribution image={activity.image} className="absolute bottom-2 right-2 max-w-[70%] truncate" />
+        </div>
+      ) : details?.photoReference ? (
+        <div className="relative mb-3 h-28 overflow-hidden rounded-xl border border-white/10 bg-white/5">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={`/api/places/photo?reference=${encodeURIComponent(details.photoReference)}&width=640`} alt="" className="h-full w-full object-cover" />
+          {attribution ? <span className="absolute bottom-2 right-2 max-w-[70%] truncate rounded-full bg-black/55 px-2 py-1 text-[10px] text-white/75">Photo: {attribution}</span> : null}
+        </div>
+      ) : (
+        <div className="relative mb-3 h-28 overflow-hidden rounded-xl border border-white/10 bg-gradient-to-br from-white/10 via-cyan-400/10 to-white/5" />
+      )}
+
+      {isLoading ? <div className="mb-3 h-2 w-32 animate-pulse rounded-full bg-primary/35" /> : null}
+
+      <div className="mb-3 flex flex-wrap gap-1.5">
+        <span className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium", SLOT_STYLES[activity.time_slot])}>
+          {isMeal ? <UtensilsCrossed className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
+          {SLOT_LABELS[activity.time_slot]}
+        </span>
+        {activity.category ? <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs text-white/75">{activity.category}</span> : null}
+        {categories.map((type) => (
+          <span key={type} className="rounded-full bg-white/10 px-2.5 py-1 text-xs text-white/75">
+            {formatPoiType(type)}
+          </span>
+        ))}
+      </div>
+
+      <div className="grid gap-2 text-sm text-white/74">
+        {typeof rating === "number" ? (
+          <span className="inline-flex items-center gap-2">
+            <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+            {rating.toFixed(1)}
+            {reviews ? <span className="text-white/45">({reviews.toLocaleString("en")} reviews)</span> : null}
+          </span>
+        ) : null}
+        {activity.description ? <p className="leading-6 text-white/78">{activity.description}</p> : null}
+        <span className="inline-flex items-center gap-2">
+          <Clock className="h-4 w-4 text-primary" />
+          {activity.estimated_duration_minutes ? `${activity.estimated_duration_minutes} min` : "Flexible duration"}
+        </span>
+        <span className="inline-flex min-w-0 items-start gap-2">
+          <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+          <span>{details?.address || activity.address || activity.place_name || "Location pending"}</span>
+        </span>
+        {typeof openNow === "boolean" ? (
+          <span className="inline-flex items-center gap-2">
+            <Clock className="h-4 w-4 text-primary" />
+            {openNow ? "Open now" : "Closed now"}
+          </span>
+        ) : null}
+        {showWeekdayLine ? (
+          showStaticHours ? (
+            <span className="inline-flex min-w-0 items-start gap-2">
+              <Clock className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+              <span>{weekdayLine}</span>
+            </span>
+          ) : (
+            <p className="pl-6 text-xs text-white/55">{weekdayLine}</p>
+          )
+        ) : null}
+        {phone ? (
+          <a href={`tel:${phone}`} className="inline-flex items-center gap-2 transition-colors hover:text-white">
+            <Phone className="h-4 w-4 text-primary" />
+            {phone}
+          </a>
+        ) : null}
+        {website ? (
+          <a href={website} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-2 transition-colors hover:text-white">
+            <Globe className="h-4 w-4 shrink-0 text-primary" />
+            <span className="truncate">{website}</span>
+          </a>
+        ) : null}
+        {googleMapsUrl ? (
+          <a href={googleMapsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 transition-colors hover:text-white">
+            <ExternalLink className="h-4 w-4 text-primary" />
+            Open in Google Maps
+          </a>
+        ) : null}
+        {activity.notes ? <p className="rounded-xl border border-white/10 bg-white/5 p-3 text-xs leading-5 text-white/62">{activity.notes}</p> : null}
+      </div>
+
+      {!readonly ? (
+        <div className="mt-4">
+          {isConfirmingDelete ? (
+            <form
+              action={(formData) =>
+                deleteActivity(formData, () => {
+                  onCancelDelete();
+                  onClose();
+                })
+              }
+              data-activity-delete-confirm
+            >
+              <input type="hidden" name="itineraryId" value={itineraryId} />
+              <input type="hidden" name="activityId" value={activity.id} />
+              <Button type="submit" className="h-11 w-full bg-red-500 text-white hover:bg-red-400">
+                <Trash2 className="h-4 w-4" />
+                Confirm remove
+              </Button>
+            </form>
+          ) : (
+            <Button type="button" data-activity-delete-trigger onClick={onConfirmDelete} className="h-11 w-full bg-red-500/10 text-red-300 hover:bg-red-500/18 hover:text-red-200">
+              <Trash2 className="h-4 w-4" />
+              Remove from trip
+            </Button>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function PoiDetailsCard({
+  poi,
+  details,
+  isLoading,
+  days,
+  dayStatsById,
+  activeDayId,
+  readonly,
+  isAdding,
+  itineraryId,
+  addPoiToTrip,
+  onClose,
+}: {
+  poi: MapPoi;
+  details: MapPoiDetails | null;
+  isLoading: boolean;
+  days: ItineraryDay[];
+  dayStatsById: Map<string, { stops: number; totalMinutes: number }>;
+  activeDayId: string;
+  readonly: boolean;
+  isAdding: boolean;
+  itineraryId: string;
+  addPoiToTrip: (formData: FormData) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [isDayMenuOpen, setIsDayMenuOpen] = useState(false);
+  const activeDay = days.find((day) => day.id === activeDayId) ?? days[0];
+  const activeDayStats = activeDay ? dayStatsById.get(activeDay.id) : null;
+  const activeDayIsFull = (activeDayStats?.stops ?? 0) >= 8;
+  const allDaysFull = days.every((day) => (dayStatsById.get(day.id)?.stops ?? 0) >= 8);
+  const displayDetails = details ?? {
+    ...poi,
+    phone: null,
+    website: null,
+    googleMapsUrl: null,
+    weekdayText: [],
+    photoReference: null,
+    photoAttributionHtml: null,
+  };
+  const categories = displayDetails.types.filter((type) => !["point_of_interest", "establishment"].includes(type)).slice(0, 3);
+  const attribution = stripHtml(displayDetails.photoAttributionHtml);
+
+  if (isLoading && !details) {
+    return (
+      <div className="fixed inset-x-0 bottom-0 z-[80] max-h-[82dvh] overflow-y-auto rounded-t-3xl border border-white/10 bg-black/92 p-4 text-white shadow-2xl backdrop-blur-xl md:absolute md:inset-x-4 md:bottom-4 md:z-20 md:max-h-[72%] md:rounded-2xl">
+        <div className="mb-3 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-wide text-primary">Nearby place</p>
+            <div className="mt-2 h-5 w-48 animate-pulse rounded-full bg-white/15" />
+          </div>
+          <button type="button" onClick={onClose} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white/65 transition-colors hover:bg-white/10 hover:text-white" aria-label="Close place details">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <div className="mb-3 h-28 animate-pulse rounded-xl border border-white/10 bg-gradient-to-br from-white/10 via-cyan-400/10 to-white/5" />
+        <div className="grid gap-2">
+          <div className="h-4 w-32 animate-pulse rounded-full bg-white/12" />
+          <div className="h-4 w-56 animate-pulse rounded-full bg-white/12" />
+          <div className="h-4 w-44 animate-pulse rounded-full bg-white/12" />
+          <div className="h-11 w-full animate-pulse rounded-xl bg-primary/25" />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-[80] max-h-[82dvh] overflow-y-auto rounded-t-3xl border border-white/10 bg-black/92 p-4 text-white shadow-2xl backdrop-blur-xl md:absolute md:inset-x-4 md:bottom-4 md:z-20 md:max-h-[72%] md:rounded-2xl">
+      <div className="mb-3 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-semibold uppercase tracking-wide text-primary">Nearby place</p>
+          <h3 className="mt-1 text-lg font-bold leading-tight">{displayDetails.name}</h3>
+        </div>
+        <button type="button" onClick={onClose} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white/65 transition-colors hover:bg-white/10 hover:text-white" aria-label="Close place details">
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      {displayDetails.photoReference ? (
+        <div className="relative mb-3 h-28 overflow-hidden rounded-xl border border-white/10 bg-white/5">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={`/api/places/photo?reference=${encodeURIComponent(displayDetails.photoReference)}&width=640`} alt="" className="h-full w-full object-cover" />
+          {attribution ? <span className="absolute bottom-2 right-2 max-w-[70%] truncate rounded-full bg-black/55 px-2 py-1 text-[10px] text-white/75">Photo: {attribution}</span> : null}
+        </div>
+      ) : null}
+
+      {isLoading ? <div className="mb-3 h-2 w-32 animate-pulse rounded-full bg-primary/35" /> : null}
+
+      {categories.length ? (
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          {categories.map((type) => (
+            <span key={type} className="rounded-full bg-white/10 px-2.5 py-1 text-xs text-white/75">
+              {formatPoiType(type)}
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="grid gap-2 text-sm text-white/74">
+        {typeof displayDetails.rating === "number" ? (
+          <span className="inline-flex items-center gap-2">
+            <Star className="h-4 w-4 fill-amber-400 text-amber-400" />
+            {displayDetails.rating.toFixed(1)}
+            {displayDetails.userRatingsTotal ? <span className="text-white/45">({displayDetails.userRatingsTotal.toLocaleString("en")} reviews)</span> : null}
+          </span>
+        ) : null}
+        {displayDetails.address ? (
+          <span className="inline-flex min-w-0 items-start gap-2">
+            <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <span>{displayDetails.address}</span>
+          </span>
+        ) : null}
+        {typeof displayDetails.openNow === "boolean" ? (
+          <span className="inline-flex items-center gap-2">
+            <Clock className="h-4 w-4 text-primary" />
+            {displayDetails.openNow ? "Open now" : "Closed now"}
+          </span>
+        ) : null}
+        {displayDetails.weekdayText[0] ? <p className="pl-6 text-xs text-white/55">{displayDetails.weekdayText[0]}</p> : null}
+        {displayDetails.phone ? (
+          <a href={`tel:${displayDetails.phone}`} className="inline-flex items-center gap-2 transition-colors hover:text-white">
+            <Phone className="h-4 w-4 text-primary" />
+            {displayDetails.phone}
+          </a>
+        ) : null}
+        {displayDetails.website ? (
+          <a href={displayDetails.website} target="_blank" rel="noreferrer" className="inline-flex min-w-0 items-center gap-2 transition-colors hover:text-white">
+            <Globe className="h-4 w-4 shrink-0 text-primary" />
+            <span className="truncate">{displayDetails.website}</span>
+          </a>
+        ) : null}
+        {displayDetails.googleMapsUrl ? (
+          <a href={displayDetails.googleMapsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 transition-colors hover:text-white">
+            <ExternalLink className="h-4 w-4 text-primary" />
+            Open in Google Maps
+          </a>
+        ) : null}
+      </div>
+
+      {!readonly ? (
+        <div className="relative mt-4 flex">
+          {days.length <= 1 ? (
+            <form action={addPoiToTrip} className="w-full">
+              <input type="hidden" name="itineraryId" value={itineraryId} />
+              <input type="hidden" name="dayId" value={activeDay?.id ?? ""} />
+              <input type="hidden" name="googlePlaceId" value={displayDetails.placeId} />
+              <Button type="submit" disabled={!activeDay || activeDayIsFull || isAdding} className="h-11 w-full rounded-xl bg-primary text-primary-foreground hover:bg-primary/90">
+                {activeDayIsFull ? "Day is full" : isAdding ? "Adding..." : "Add to trip"}
+              </Button>
+            </form>
+          ) : (
+            <>
+              <form action={addPoiToTrip} className="min-w-0 flex-1">
+                <input type="hidden" name="itineraryId" value={itineraryId} />
+                <input type="hidden" name="dayId" value={activeDay?.id ?? ""} />
+                <input type="hidden" name="googlePlaceId" value={displayDetails.placeId} />
+                <Button type="submit" disabled={!activeDay || activeDayIsFull || allDaysFull || isAdding} className="h-11 w-full rounded-l-xl rounded-r-none bg-primary text-primary-foreground hover:bg-primary/90">
+                  {allDaysFull ? "All days are full" : activeDayIsFull ? "Current day full" : isAdding ? "Adding..." : "Add to trip"}
+                </Button>
+              </form>
+              <button type="button" disabled={allDaysFull} onClick={() => setIsDayMenuOpen((current) => !current)} className="flex h-11 w-12 items-center justify-center rounded-r-xl border-l border-white/20 bg-primary text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50" aria-label="Choose day">
+                <ChevronRight className={cn("h-4 w-4 transition-transform", isDayMenuOpen ? "rotate-90" : null)} />
+              </button>
+              {isDayMenuOpen ? (
+                <div className="absolute bottom-full right-0 z-30 mb-2 max-h-64 w-64 overflow-y-auto rounded-xl border border-white/10 bg-card p-1 text-foreground shadow-2xl">
+                  {days.map((day) => {
+                    const stats = dayStatsById.get(day.id) ?? getDayStats([], day.transfer_estimates);
+                    const isFull = stats.stops >= 8;
+                    return (
+                      <form key={day.id} action={addPoiToTrip}>
+                        <input type="hidden" name="itineraryId" value={itineraryId} />
+                        <input type="hidden" name="dayId" value={day.id} />
+                        <input type="hidden" name="googlePlaceId" value={displayDetails.placeId} />
+                        <button type="submit" disabled={isFull || isAdding} className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-45">
+                          <span>
+                            <span className="block font-medium">Day {day.day_number}</span>
+                            <span className="block text-xs text-muted-foreground">{formatDayTabMeta(day, stats)}</span>
+                          </span>
+                          {isFull ? <span className="text-xs uppercase tracking-wide text-muted-foreground">Full</span> : null}
+                        </button>
+                      </form>
+                    );
+                  })}
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function WalkingConnector({ mode, minutes }: { mode: ActivityTransferEstimate["travel_mode"] | null; minutes: number | null }) {
+  const modeLabel = mode === "transit" ? "by transit" : mode === "driving" ? "drive" : "walk";
+
   return (
     <div className="relative ml-[18px] flex min-h-9 items-center pl-8 pr-1">
       <div className="absolute left-0 top-0 h-full w-px bg-border" aria-hidden="true" />
       <div className="flex w-full items-center gap-2 text-[11px] font-medium text-muted-foreground">
         <span className="h-px flex-1 border-t border-dashed border-border" aria-hidden="true" />
         <span className="shrink-0 rounded-full border border-border bg-background px-2.5 py-1">
-          {minutes ? `Approx ${minutes} min walk` : "Walk time unavailable"}
+          {minutes ? `Approx ${minutes} min ${modeLabel}` : "Travel time unavailable"}
         </span>
         <span className="h-px flex-1 border-t border-dashed border-border" aria-hidden="true" />
       </div>
@@ -902,38 +1537,32 @@ function SortableActivityBlock({
   index,
   disabled,
   isSelected,
+  selectedDetails,
+  showStaticHours,
   isEditing,
-  isEditingActivity,
-  canMoveUp,
-  canMoveDown,
   itineraryId,
   refSetter,
   onSelect,
-  onEdit,
-  onCloseEdit,
-  saveActivity,
+  isConfirmingDelete,
   onConfirmDelete,
-  onMoveUp,
-  onMoveDown,
+  onCancelDelete,
+  deleteActivity,
   children,
 }: {
   activity: ItineraryActivity;
   index: number;
   disabled: boolean;
   isSelected: boolean;
+  selectedDetails: MapPoiDetails | null;
+  showStaticHours: boolean;
   isEditing: boolean;
-  isEditingActivity: boolean;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
   itineraryId: string;
   refSetter: (node: HTMLDivElement | null) => void;
   onSelect: () => void;
-  onEdit: () => void;
-  onCloseEdit: () => void;
-  saveActivity: (formData: FormData, after: () => void) => Promise<void>;
+  isConfirmingDelete: boolean;
   onConfirmDelete: () => void;
-  onMoveUp: () => void;
-  onMoveDown: () => void;
+  onCancelDelete: () => void;
+  deleteActivity: (formData: FormData, after: () => void) => Promise<void>;
   children: ReactNode;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: activity.id, disabled });
@@ -949,19 +1578,16 @@ function SortableActivityBlock({
         activity={activity}
         index={index}
         isSelected={isSelected}
+        selectedDetails={selectedDetails}
+        showStaticHours={showStaticHours}
         isEditing={isEditing}
-        isEditingActivity={isEditingActivity}
-        canMoveUp={canMoveUp}
-        canMoveDown={canMoveDown}
         itineraryId={itineraryId}
         dragHandleProps={isEditing ? { ...attributes, ...listeners } : undefined}
         onSelect={onSelect}
-        onEdit={onEdit}
-        onCloseEdit={onCloseEdit}
-        saveActivity={saveActivity}
+        isConfirmingDelete={isConfirmingDelete}
         onConfirmDelete={onConfirmDelete}
-        onMoveUp={onMoveUp}
-        onMoveDown={onMoveDown}
+        onCancelDelete={onCancelDelete}
+        deleteActivity={deleteActivity}
       />
       {children}
     </div>
@@ -972,40 +1598,45 @@ function ActivityTimelineCard({
   activity,
   index,
   isSelected,
+  selectedDetails,
+  showStaticHours,
   isEditing,
-  isEditingActivity,
-  canMoveUp,
-  canMoveDown,
   itineraryId,
   onSelect,
-  onEdit,
-  onCloseEdit,
-  saveActivity,
+  isConfirmingDelete,
   onConfirmDelete,
-  onMoveUp,
-  onMoveDown,
+  onCancelDelete,
+  deleteActivity,
   dragHandleProps,
   refSetter,
 }: {
   activity: ItineraryActivity;
   index: number;
   isSelected: boolean;
+  selectedDetails: MapPoiDetails | null;
+  showStaticHours: boolean;
   isEditing: boolean;
-  isEditingActivity: boolean;
-  canMoveUp: boolean;
-  canMoveDown: boolean;
   itineraryId: string;
   onSelect: () => void;
-  onEdit: () => void;
-  onCloseEdit: () => void;
-  saveActivity: (formData: FormData, after: () => void) => Promise<void>;
+  isConfirmingDelete: boolean;
   onConfirmDelete: () => void;
-  onMoveUp: () => void;
-  onMoveDown: () => void;
+  onCancelDelete: () => void;
+  deleteActivity: (formData: FormData, after: () => void) => Promise<void>;
   dragHandleProps?: HTMLAttributes<HTMLSpanElement>;
   refSetter: (node: HTMLDivElement | null) => void;
 }) {
+  const [menuOpen, setMenuOpen] = useState(false);
   const isMeal = activity.activity_type === "meal";
+  const providerDetails = getActivityProviderDetails(activity);
+  const displayDetails = selectedDetails ?? null;
+  const providerTypes = Array.from(new Set([...(displayDetails?.types ?? []), ...providerDetails.types])).filter((type) => !["point_of_interest", "establishment"].includes(type)).slice(0, 2);
+  const rating = displayDetails?.rating ?? providerDetails.rating;
+  const reviews = displayDetails?.userRatingsTotal ?? providerDetails.userRatingsTotal;
+  const openNow = displayDetails?.openNow ?? providerDetails.openNow;
+  const weekdayLine = displayDetails?.weekdayText[0] ?? providerDetails.weekdayText[0];
+  const showWeekdayLine = Boolean(weekdayLine);
+  const phone = displayDetails?.phone ?? providerDetails.phone;
+  const website = displayDetails?.website ?? providerDetails.website;
 
   return (
     <div ref={refSetter} className="relative scroll-mt-[28rem] pl-11">
@@ -1026,6 +1657,10 @@ function ActivityTimelineCard({
           onSelect();
         }}
         onKeyDown={(event) => {
+          if (event.target !== event.currentTarget) {
+            return;
+          }
+
           if (event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             event.stopPropagation();
@@ -1033,54 +1668,27 @@ function ActivityTimelineCard({
           }
         }}
         className={cn(
-          "group w-full overflow-hidden rounded-2xl border bg-card/90 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-          isEditingActivity
-            ? "border-amber-500/45 bg-amber-500/[0.04] shadow-xl shadow-amber-950/15 ring-1 ring-amber-500/20"
-            : isSelected
-              ? "border-primary bg-card shadow-xl shadow-primary/10 ring-1 ring-primary/30"
-              : isEditing
-                ? "border-amber-500/20 bg-amber-500/[0.03] hover:border-amber-500/40"
-                : "border-border hover:border-primary/40 hover:bg-card",
+          "group relative w-full rounded-2xl border bg-card/90 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+          "overflow-hidden",
+          isSelected
+            ? "border-primary bg-card shadow-xl shadow-primary/10 ring-1 ring-primary/30"
+            : isEditing
+              ? "border-border hover:border-amber-500/40 hover:bg-card"
+              : "border-border hover:border-primary/40 hover:bg-card",
         )}
         aria-pressed={isSelected}
       >
-        <div className={cn("relative overflow-hidden border-b border-border transition-[height] duration-300", isSelected || isEditingActivity ? "h-32 sm:h-36" : "h-28 sm:h-32")}>
+        <div className={cn("relative overflow-hidden border-b border-border transition-[height] duration-300", isSelected ? "h-32 sm:h-36" : "h-28 sm:h-32")}>
           <PlaceImage image={activity.image} alt="" size="selected" className="transition-transform duration-300 group-hover:scale-105" />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
-          {isEditingActivity ? (
-            <div className="absolute bottom-3 left-4 rounded-full bg-amber-400 px-3 py-1 text-xs font-semibold text-black shadow-lg shadow-amber-950/20">Editing stop</div>
-          ) : isSelected ? (
-            <div className="absolute bottom-3 left-4 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground">Selected stop</div>
+            <div className="absolute inset-0 z-30 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
+          {isSelected ? (
+            <div className="absolute bottom-3 left-4 z-40 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground">Selected stop</div>
           ) : null}
-          <PhotoAttribution image={activity.image} className="absolute bottom-3 right-4 max-w-[45%] truncate" />
+          <PhotoAttribution image={activity.image} className="absolute bottom-3 right-4 z-40 max-w-[45%] truncate" />
         </div>
         <div className="p-4">
-          {isEditingActivity ? (
-            <form
-              action={(formData) => saveActivity(formData, onCloseEdit)}
-              onClick={(event) => event.stopPropagation()}
-              className="grid gap-3"
-            >
-              <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-200">Editing details</span>
-                  <span className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium", SLOT_STYLES[activity.time_slot])}>
-                    {isMeal ? <UtensilsCrossed className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
-                    {SLOT_LABELS[activity.time_slot]}
-                  </span>
-                </div>
-              </div>
-              <input type="hidden" name="itineraryId" value={itineraryId} />
-              <input type="hidden" name="activityId" value={activity.id} />
-              <ActivityFields activity={activity} compact />
-              <div className="flex justify-end gap-2 border-t border-border pt-3">
-                <Button type="button" variant="outline" size="sm" onClick={onCloseEdit}>Cancel</Button>
-                <Button type="submit" size="sm" className="bg-amber-400 text-black hover:bg-amber-300">Save activity</Button>
-              </div>
-            </form>
-          ) : (
-            <>
-          <div className="mb-2 flex flex-wrap items-center gap-2">
+          <>
+          <div className="mb-2 flex flex-wrap items-center gap-2 pr-10">
               {isEditing ? (
                 <span {...dragHandleProps} className="inline-flex cursor-grab touch-none items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-200 active:cursor-grabbing">
                   <GripVertical className="h-3 w-3" />
@@ -1092,10 +1700,73 @@ function ActivityTimelineCard({
                 {SLOT_LABELS[activity.time_slot]}
               </span>
               {activity.category ? <span className="rounded-full bg-secondary px-2.5 py-1 text-xs text-muted-foreground">{activity.category}</span> : null}
+              {providerTypes.map((type) => (
+                <span key={type} className="rounded-full bg-secondary px-2.5 py-1 text-xs text-muted-foreground">{formatPoiType(type)}</span>
+              ))}
               {isSelected ? (
                 <span className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
                   Active on map - click to clear
                 </span>
+              ) : null}
+              {isEditing ? (
+                <div className="absolute right-3 top-3 z-50 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+                  <button
+                    type="button"
+                    data-activity-delete-trigger
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setMenuOpen((current) => !current);
+                    }}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/10 bg-black/55 text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
+                    aria-label="Activity actions"
+                    aria-expanded={menuOpen}
+                  >
+                    <MoreVertical className="h-4 w-4" />
+                  </button>
+                  {menuOpen ? (
+                    <>
+                      <button
+                        type="button"
+                        className="fixed inset-0 z-40 cursor-default"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setMenuOpen(false);
+                          onCancelDelete();
+                        }}
+                        aria-label="Close activity actions"
+                      />
+                      <div className="absolute right-0 top-full z-50 mt-2 w-48 rounded-xl border border-border bg-card p-1 shadow-xl" onClick={(event) => event.stopPropagation()}>
+                        <button type="button" className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary">
+                          <Sparkles className="h-4 w-4" />
+                          AI
+                        </button>
+                        {isConfirmingDelete ? (
+                          <form
+                            action={(formData) =>
+                              deleteActivity(formData, () => {
+                                onCancelDelete();
+                                setMenuOpen(false);
+                              })
+                            }
+                            data-activity-delete-confirm
+                          >
+                            <input type="hidden" name="itineraryId" value={itineraryId} />
+                            <input type="hidden" name="activityId" value={activity.id} />
+                            <button type="submit" data-activity-delete-confirm className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-red-300 transition-colors hover:bg-red-500/10 hover:text-red-200" aria-label="Confirm delete activity">
+                              <Trash2 className="h-4 w-4" />
+                              Confirm delete
+                            </button>
+                          </form>
+                        ) : (
+                          <button type="button" data-activity-delete-trigger onClick={onConfirmDelete} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-red-400 transition-colors hover:bg-red-500/10 hover:text-red-300" aria-label="Delete activity">
+                            <Trash2 className="h-4 w-4" />
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </>
+                  ) : null}
+                </div>
               ) : null}
           </div>
           <div className="flex items-start gap-3">
@@ -1105,38 +1776,52 @@ function ActivityTimelineCard({
             </div>
           </div>
           <div className="mt-3 grid gap-2 text-xs text-muted-foreground">
-            <span className="inline-flex items-center gap-1.5">
+            {typeof rating === "number" ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                {rating.toFixed(1)}
+                {reviews ? <span>({reviews.toLocaleString("en")} reviews)</span> : null}
+              </span>
+            ) : null}
+            {activity.estimated_duration_minutes ? <span className="inline-flex items-center gap-1.5">
               <Clock className="h-3.5 w-3.5 text-primary" />
-              {activity.estimated_duration_minutes ? `${activity.estimated_duration_minutes} min` : "Flexible duration"}
-            </span>
+              {`${activity.estimated_duration_minutes} min suggested`}
+            </span> : null}
             <span className="inline-flex min-w-0 items-center gap-1.5">
               <MapPin className="h-3.5 w-3.5 shrink-0 text-primary" />
               <span className="truncate">{activity.address || activity.place_name || "Location pending"}</span>
             </span>
+            {typeof openNow === "boolean" ? (
+              <span className="inline-flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5 text-primary" />
+                {openNow ? "Open now" : "Closed now"}
+              </span>
+            ) : null}
+            {showWeekdayLine ? (
+              showStaticHours ? (
+                <span className="inline-flex min-w-0 items-center gap-1.5">
+                  <Clock className="h-3.5 w-3.5 shrink-0 text-primary" />
+                  <span className="truncate">{weekdayLine}</span>
+                </span>
+              ) : (
+                <span className="truncate pl-5">{weekdayLine}</span>
+              )
+            ) : null}
+            {phone ? (
+              <a href={`tel:${phone}`} onClick={(event) => event.stopPropagation()} className="inline-flex items-center gap-1.5 transition-colors hover:text-foreground">
+                <Phone className="h-3.5 w-3.5 text-primary" />
+                {phone}
+              </a>
+            ) : null}
+            {website ? (
+              <a href={website} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} className="inline-flex min-w-0 items-center gap-1.5 transition-colors hover:text-foreground">
+                <Globe className="h-3.5 w-3.5 shrink-0 text-primary" />
+                <span className="truncate">{website}</span>
+              </a>
+            ) : null}
           </div>
           {isSelected && activity.notes ? <p className="mt-3 rounded-xl border border-border bg-secondary/60 p-3 text-xs leading-5 text-muted-foreground">{activity.notes}</p> : null}
-          {isEditing ? (
-            <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-3">
-              <Button type="button" variant="outline" size="sm" onClick={(event) => { event.stopPropagation(); onMoveUp(); }} disabled={!canMoveUp}>
-                <ArrowUp className="h-4 w-4" />
-                Up
-              </Button>
-              <Button type="button" variant="outline" size="sm" onClick={(event) => { event.stopPropagation(); onMoveDown(); }} disabled={!canMoveDown}>
-                <ArrowDown className="h-4 w-4" />
-                Down
-              </Button>
-              <Button type="button" variant="outline" size="sm" onClick={(event) => { event.stopPropagation(); onEdit(); }}>
-                <Pencil className="h-4 w-4" />
-                Edit
-              </Button>
-              <Button type="button" variant="outline" size="sm" onClick={(event) => { event.stopPropagation(); onConfirmDelete(); }} className="text-red-500 hover:bg-red-500/10 hover:text-red-400">
-                <Trash2 className="h-4 w-4" />
-                Delete
-              </Button>
-            </div>
-          ) : null}
-            </>
-          )}
+          </>
         </div>
       </div>
     </div>
@@ -1289,45 +1974,13 @@ function DeleteDayPanel({
   );
 }
 
-function DeleteActivityPanel({
-  itineraryId,
-  activityId,
-  onCancel,
-  onDelete,
-  deleteActivity,
-}: {
-  itineraryId: string;
-  activityId: string;
-  onCancel: () => void;
-  onDelete: () => void;
-  deleteActivity: (formData: FormData, after: () => void) => Promise<void>;
-}) {
-  return (
-    <>
-      <div className="px-3 py-2">
-        <p className="text-sm font-medium">Delete this activity?</p>
-        <p className="mt-1 text-xs text-muted-foreground">This stop will be removed from the day.</p>
-      </div>
-      <div className="grid grid-cols-2 gap-2 p-2 pt-1">
-        <Button type="button" size="sm" variant="outline" onClick={onCancel}>
-          Cancel
-        </Button>
-        <form action={(formData) => deleteActivity(formData, onDelete)}>
-          <input type="hidden" name="itineraryId" value={itineraryId} />
-          <input type="hidden" name="activityId" value={activityId} />
-          <Button type="submit" size="sm" className="w-full bg-red-500 text-white hover:bg-red-500/90">
-            Delete
-          </Button>
-        </form>
-      </div>
-    </>
-  );
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
+function Field({ label, children, required = false }: { label: string; children: ReactNode; required?: boolean }) {
   return (
     <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
-      {label}
+      <span>
+        {label}
+        {required ? <span className="ml-1 text-primary" aria-label="required">*</span> : null}
+      </span>
       {children}
     </label>
   );
@@ -1335,14 +1988,211 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 const inputClassName = "rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary";
 
+type ActivityPlaceSuggestion = {
+  id: string;
+  label: string;
+  secondaryText: string | null;
+};
+
+function ActivityPlaceAutocomplete({ activity, destination, required }: { activity?: ItineraryActivity; destination: string; required: boolean }) {
+  const initialDescription = [activity?.place_name, activity?.address].filter(Boolean).join(", ");
+  const initialPlaceId = activity?.google_place_id ?? "";
+  const [value, setValue] = useState(initialDescription);
+  const [selectedPlace, setSelectedPlace] = useState<ActivityPlaceSuggestion | null>(
+    initialPlaceId
+      ? {
+          id: initialPlaceId,
+          label: activity?.place_name ?? initialDescription,
+          secondaryText: activity?.address ?? null,
+        }
+      : null,
+  );
+  const [suggestions, setSuggestions] = useState<ActivityPlaceSuggestion[]>([]);
+  const [isOpen, setIsOpen] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const [attemptedSubmit, setAttemptedSubmit] = useState(false);
+  const listboxId = useId();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const selectedDescription = selectedPlace ? [selectedPlace.label, selectedPlace.secondaryText].filter(Boolean).join(", ") : "";
+  const mustSelectPlace = required || !selectedPlace;
+  const invalid = attemptedSubmit && mustSelectPlace && !selectedPlace;
+
+  function selectSuggestion(suggestion: ActivityPlaceSuggestion) {
+    const description = [suggestion.label, suggestion.secondaryText].filter(Boolean).join(", ");
+    setValue(description);
+    setSelectedPlace(suggestion);
+    setSuggestions([]);
+    setHasSearched(false);
+    setIsOpen(false);
+    setActiveIndex(-1);
+  }
+
+  function handleValueChange(nextValue: string) {
+    if (selectedPlace && nextValue !== selectedDescription) {
+      setSelectedPlace(null);
+    }
+
+    if (nextValue.trim().length < 2) {
+      setSuggestions([]);
+      setIsOpen(false);
+      setIsLoading(false);
+      setHasSearched(false);
+    }
+
+    setValue(nextValue);
+  }
+
+  useEffect(() => {
+    const trimmedValue = value.trim();
+
+    if (trimmedValue.length < 2) return;
+    if (selectedPlace && trimmedValue === selectedDescription) return;
+
+    const controller = new AbortController();
+    const timeout = window.setTimeout(async () => {
+      setIsLoading(true);
+
+      try {
+        const response = await fetch(`/api/places/autocomplete?kind=place&q=${encodeURIComponent(trimmedValue)}&scope=${encodeURIComponent(destination)}`, {
+          signal: controller.signal,
+        });
+        const payload = (await response.json()) as { suggestions?: ActivityPlaceSuggestion[] };
+
+        if (!controller.signal.aborted) {
+          setSuggestions(payload.suggestions ?? []);
+          setIsOpen(true);
+          setHasSearched(true);
+          setActiveIndex(-1);
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setSuggestions([]);
+          setIsOpen(false);
+          setHasSearched(false);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+        }
+      }
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [destination, selectedDescription, selectedPlace, value]);
+
+  useEffect(() => {
+    function handlePointerDown(event: PointerEvent) {
+      if (!containerRef.current?.contains(event.target as Node)) {
+        setIsOpen(false);
+      }
+    }
+
+    window.addEventListener("pointerdown", handlePointerDown);
+    return () => window.removeEventListener("pointerdown", handlePointerDown);
+  }, []);
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    event.stopPropagation();
+
+    if (event.key === "Escape") {
+      setIsOpen(false);
+      setActiveIndex(-1);
+      return;
+    }
+
+    if (!isOpen || suggestions.length === 0) return;
+
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveIndex((index) => (index + 1) % suggestions.length);
+      return;
+    }
+
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveIndex((index) => (index <= 0 ? suggestions.length - 1 : index - 1));
+      return;
+    }
+
+    if (event.key === "Enter" && activeIndex >= 0) {
+      event.preventDefault();
+      selectSuggestion(suggestions[activeIndex]);
+    }
+  }
+
+  const showPanel = isOpen && (isLoading || suggestions.length > 0 || hasSearched);
+
+  return (
+    <Field label="Place" required={required}>
+      <div ref={containerRef} className="relative">
+        <input type="hidden" name="googlePlaceId" value={selectedPlace?.id ?? ""} />
+        <input type="hidden" name="placeName" value={selectedPlace?.label ?? activity?.place_name ?? ""} />
+        <input type="hidden" name="address" value={selectedPlace?.secondaryText ?? activity?.address ?? ""} />
+        <input
+          value={value}
+          onChange={(event) => handleValueChange(event.target.value)}
+          onFocus={() => {
+            if (suggestions.length > 0 || isLoading || hasSearched) setIsOpen(true);
+          }}
+          onInvalid={() => setAttemptedSubmit(true)}
+          onKeyDown={handleKeyDown}
+          role="combobox"
+          aria-autocomplete="list"
+          aria-controls={showPanel ? listboxId : undefined}
+          aria-expanded={showPanel}
+          aria-activedescendant={activeIndex >= 0 ? `${listboxId}-${activeIndex}` : undefined}
+          aria-invalid={invalid}
+          autoComplete="off"
+          placeholder="Search and select a real place"
+          required={mustSelectPlace}
+          pattern={selectedPlace ? ".*" : "a^"}
+          className={cn(inputClassName, invalid ? "border-destructive/70 focus-visible:border-destructive" : null)}
+        />
+        {showPanel ? (
+          <div id={listboxId} role="listbox" className="absolute left-0 right-0 top-full z-50 mt-2 overflow-hidden rounded-xl border border-border bg-card shadow-xl">
+            {isLoading && suggestions.length === 0 ? <div className="px-3 py-3 text-sm text-muted-foreground">Searching places...</div> : null}
+            {!isLoading && hasSearched && suggestions.length === 0 ? <div className="px-3 py-3 text-sm text-muted-foreground">No places found. Select a Google place before saving.</div> : null}
+            {suggestions.map((suggestion, index) => (
+              <button
+                key={suggestion.id}
+                id={`${listboxId}-${index}`}
+                type="button"
+                role="option"
+                aria-selected={activeIndex === index}
+                onMouseEnter={() => setActiveIndex(index)}
+                onClick={() => selectSuggestion(suggestion)}
+                className={cn("flex w-full items-start gap-3 px-3 py-3 text-left transition-colors", activeIndex === index ? "bg-primary/10 text-foreground" : "hover:bg-secondary")}
+              >
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium text-foreground">{suggestion.label}</span>
+                  {suggestion.secondaryText ? <span className="block truncate text-xs text-muted-foreground">{suggestion.secondaryText}</span> : null}
+                </span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {invalid ? <p className="mt-1 text-xs text-destructive">Select a place from the dropdown before saving.</p> : null}
+      </div>
+    </Field>
+  );
+}
+
 function ActivityCreator({
   itineraryId,
   dayId,
+  destination,
   onClose,
   addActivity,
 }: {
   itineraryId: string;
   dayId: string;
+  destination: string;
   onClose: () => void;
   addActivity: (formData: FormData, after: () => void) => Promise<void>;
 }) {
@@ -1350,57 +2200,20 @@ function ActivityCreator({
     <form action={(formData) => addActivity(formData, onClose)} className="ml-11 grid max-w-[calc(100%-2.75rem)] gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/[0.03] p-4">
       <input type="hidden" name="itineraryId" value={itineraryId} />
       <input type="hidden" name="dayId" value={dayId} />
-      <ActivityFields />
+      <ActivityFields destination={destination} />
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" size="sm" onClick={onClose}>Cancel</Button>
-        <Button type="submit" size="sm">Add activity</Button>
+        <Button type="submit" size="sm">Add place</Button>
       </div>
     </form>
   );
 }
 
-function ActivityFields({ activity, compact = false }: { activity?: ItineraryActivity; compact?: boolean }) {
+function ActivityFields({ activity, destination }: { activity?: ItineraryActivity; destination: string; compact?: boolean }) {
   return (
     <div className="grid gap-3">
-      <Field label="Title">
-        <input name="title" required defaultValue={activity?.title ?? ""} className={inputClassName} />
-      </Field>
-      <Field label="Description">
-        <textarea name="description" defaultValue={activity?.description ?? ""} rows={compact ? 2 : 3} className={inputClassName} />
-      </Field>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Type">
-          <select name="activityType" defaultValue={activity?.activity_type ?? "activity"} className={inputClassName}>
-            <option value="activity">Activity</option>
-            <option value="meal">Meal</option>
-          </select>
-        </Field>
-        <Field label="Time of day">
-          <select name="timeSlot" defaultValue={activity?.time_slot ?? "afternoon"} className={inputClassName}>
-            <option value="morning">Morning</option>
-            <option value="lunch">Lunch</option>
-            <option value="afternoon">Afternoon</option>
-            <option value="dinner">Dinner</option>
-          </select>
-        </Field>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Category">
-          <input name="category" defaultValue={activity?.category ?? ""} className={inputClassName} />
-        </Field>
-        <Field label="Duration minutes">
-          <input name="estimatedDurationMinutes" type="number" min="1" defaultValue={activity?.estimated_duration_minutes ?? ""} className={inputClassName} />
-        </Field>
-      </div>
-      <Field label="Place name">
-        <input name="placeName" defaultValue={activity?.place_name ?? ""} className={inputClassName} />
-      </Field>
-      <Field label="Address">
-        <input name="address" defaultValue={activity?.address ?? ""} className={inputClassName} />
-      </Field>
-      <Field label="Notes">
-        <textarea name="notes" defaultValue={activity?.notes ?? ""} rows={2} className={inputClassName} />
-      </Field>
+      <ActivityPlaceAutocomplete activity={activity} destination={destination} required />
+      <p className="text-xs leading-5 text-muted-foreground">Travelplanio will fill in the stop name, address, category, phone, hours, website, photo, and map details from Google Places when available.</p>
     </div>
   );
 }
