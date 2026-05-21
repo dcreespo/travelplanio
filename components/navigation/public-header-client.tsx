@@ -22,6 +22,7 @@ const navItems = [
   { href: "#features", label: "Features" },
   { href: "#how-it-works", label: "How it Works" },
   { href: "#pricing", label: "Pricing" },
+  { href: "#faq", label: "FAQ" },
 ];
 
 export function PublicHeaderClient({ showAnchors = false, isAuthenticated, profile }: PublicHeaderClientProps) {

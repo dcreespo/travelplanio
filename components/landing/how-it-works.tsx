@@ -22,8 +22,8 @@ const steps = [
   {
     step: "04",
     icon: Share,
-    title: "Share and explore",
-    description: "Share with travel companions, export to your calendar, or access offline maps while you explore.",
+    title: "Collaborate and explore",
+    description: "Invite travel companions as editors, refine the route together, and keep the plan ready while you explore.",
   },
 ];
 

@@ -3,11 +3,14 @@
 import { gateway } from "@ai-sdk/gateway";
 import { generateObject } from "ai";
 import { redirect } from "next/navigation";
+import { randomUUID } from "node:crypto";
 
 import { buildItineraryPrompt, itineraryPromptVersion } from "@/lib/ai/itinerary-prompt";
+import { assertLimitAllowed, canCreateTrip, canGenerateAiTrip, getPlanLimits } from "@/lib/billing/entitlements";
+import { recordUsageEvent } from "@/lib/billing/usage";
 import { getRequiredEnv } from "@/lib/env";
 import { getDictionary } from "@/lib/i18n/dictionaries";
-import { addDays, getItineraryDayCount } from "@/lib/itinerary/dates";
+import { addDays, getRequestedItineraryDayCount } from "@/lib/itinerary/dates";
 import { generatedItinerarySchema, itineraryGenerationInputSchema, type ItineraryGenerationInput, type PersistedItinerary } from "@/lib/itinerary/schema";
 import { recomputeTransferEstimatesForDay } from "@/lib/itinerary/transfers";
 import { enrichItineraryPlaces, getGooglePlaceDestination } from "@/lib/places/google";
@@ -74,11 +77,17 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
   const destination = validatedDestination.description;
   const startDate = cleanOptionalDate(input.startDate);
   const endDate = cleanOptionalDate(input.endDate);
-  const dayCount = getItineraryDayCount(startDate, endDate);
+  const limits = await getPlanLimits(userId, null, supabase);
+  const dayCount = getRequestedItineraryDayCount(startDate, endDate);
   const model = process.env.AI_GATEWAY_MODEL ?? "google/gemini-3.1-flash-lite";
   let generationId: string | undefined;
 
   try {
+    await assertLimitAllowed(canCreateTrip(userId, supabase));
+    if (dayCount > limits.maxDaysPerTrip) {
+      throw new Error(limits.maxDaysPerTrip === 3 ? "The Free plan supports up to 3 days per trip." : "This plan supports up to 21 days per trip.");
+    }
+    await assertLimitAllowed(canGenerateAiTrip(userId, null, supabase));
     generationId = await createGenerationRecord(userId, destination, startDate, endDate, model);
     getRequiredEnv("AI_GATEWAY_API_KEY");
 
@@ -95,9 +104,11 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
     const normalized = normalizeItinerary(result.object, dayCount, startDate, endDate);
     const enriched = await enrichItineraryPlaces(normalized);
 
-    const { data: itinerary, error: itineraryError } = await supabase
+    const itineraryId = randomUUID();
+    const { error: itineraryError } = await supabase
       .from("itineraries")
       .insert({
+        id: itineraryId,
         owner_id: userId,
         title: enriched.title,
         destination: destination,
@@ -106,15 +117,11 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
         locale: "en",
         ai_model: model,
         prompt_version: itineraryPromptVersion,
-      })
-      .select("id")
-      .single();
+      });
 
     if (itineraryError) {
       throw new Error(itineraryError.message);
     }
-
-    const itineraryId = itinerary.id as string;
 
     for (const day of enriched.days) {
       const { data: createdDay, error: dayError } = await supabase
@@ -172,6 +179,13 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
     }
 
     await supabase.from("ai_generations").update({ status: "succeeded", itinerary_id: itineraryId }).eq("id", generationId);
+    await recordUsageEvent({
+      userId,
+      itineraryId,
+      eventType: "ai_trip_generation",
+      metadata: { source: "initial_generation" },
+      supabase,
+    });
 
     return itineraryId;
   } catch (error) {

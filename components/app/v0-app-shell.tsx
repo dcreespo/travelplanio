@@ -16,11 +16,13 @@ import {
   Search,
   Sparkles,
   Trash2,
+  Users,
 } from "lucide-react";
 
 import { DatePickerField } from "@/components/app/date-picker-field";
 import { DestinationAutocomplete, type SelectedDestination } from "@/components/app/destination-autocomplete";
 import { GenerationOverlay } from "@/components/app/generation-overlay";
+import { CollaborationModal } from "@/components/itinerary/v0-itinerary-shell";
 import { AccountControls } from "@/components/navigation/account-controls";
 import { PhotoAttribution, PlaceImage } from "@/components/travel/place-image";
 import { Button } from "@/components/ui/button";
@@ -46,6 +48,10 @@ export type TripCardView = {
   } | null;
   lastEdited: string;
   isFavorite: boolean;
+  accessRole?: "owner" | "editor";
+  sharedLabel?: string;
+  canDelete?: boolean;
+  canFavorite?: boolean;
 };
 
 type ProfileView = {
@@ -60,7 +66,21 @@ const initialGenerationState: GenerateItineraryState = {};
 
 type OptimisticTripAction = { type: "favorite"; itineraryId: string; isFavorite: boolean } | { type: "delete"; itineraryId: string };
 
-export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: TripCardView[]; profile: ProfileView | null; initialTab?: TabType }) {
+export function V0AppShell({
+  trips,
+  profile,
+  initialTab = "trips",
+  maxDaysPerTrip = 3,
+  maxOwnedTrips,
+  ownedTripCount,
+}: {
+  trips: TripCardView[];
+  profile: ProfileView | null;
+  initialTab?: TabType;
+  maxDaysPerTrip?: number;
+  maxOwnedTrips?: number;
+  ownedTripCount?: number;
+}) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabType>(initialTab);
   const [searchQuery, setSearchQuery] = useState("");
@@ -71,6 +91,7 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
   const [endDate, setEndDate] = useState("");
   const [showDestinationError, setShowDestinationError] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [collaborateTripId, setCollaborateTripId] = useState<string | null>(null);
   const [generationState, generateAction, isGenerating] = useActionState(generateItineraryAction, initialGenerationState);
   const [optimisticTrips, addOptimisticTripAction] = useOptimistic(trips, (currentTrips, action: OptimisticTripAction) => {
     if (action.type === "favorite") {
@@ -89,18 +110,20 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
       ),
     [searchQuery, optimisticTrips],
   );
+  const ownedTripsUsed = ownedTripCount ?? optimisticTrips.filter((trip) => trip.accessRole !== "editor").length;
+  const canCreateMoreTrips = typeof maxOwnedTrips !== "number" || ownedTripsUsed < maxOwnedTrips;
 
   function getDayCount() {
     if (!startDate || !endDate) return 1;
     const diff = Math.ceil((new Date(endDate).getTime() - new Date(startDate).getTime()) / (1000 * 60 * 60 * 24));
-    return Math.max(1, Math.min(diff + 1, 7));
+    return Math.max(1, Math.min(diff + 1, maxDaysPerTrip));
   }
 
   const dayCount = getDayCount();
   const maxEndDate = startDate
     ? (() => {
         const capped = new Date(startDate);
-        capped.setDate(capped.getDate() + 6);
+        capped.setDate(capped.getDate() + maxDaysPerTrip - 1);
         return capped.toISOString().split("T")[0];
       })()
     : undefined;
@@ -108,9 +131,9 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
   function handleEndDateChange(val: string) {
     if (startDate) {
       const diff = Math.ceil((new Date(val).getTime() - new Date(startDate).getTime()) / (1000 * 60 * 60 * 24));
-      if (diff + 1 > 7) {
+      if (diff + 1 > maxDaysPerTrip) {
         const capped = new Date(startDate);
-        capped.setDate(capped.getDate() + 6);
+        capped.setDate(capped.getDate() + maxDaysPerTrip - 1);
         setEndDate(capped.toISOString().split("T")[0]);
         return;
       }
@@ -193,14 +216,17 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
               <button
                 type="button"
-                onClick={() => setActiveTab("create")}
-                className="group flex h-[264px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border bg-card p-5 transition-all duration-300 hover:border-primary/50 hover:bg-primary/5"
+                onClick={() => {
+                  if (canCreateMoreTrips) setActiveTab("create");
+                }}
+                disabled={!canCreateMoreTrips}
+                className="group flex h-[264px] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border bg-card p-5 transition-all duration-300 hover:border-primary/50 hover:bg-primary/5 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 transition-all duration-300 group-hover:scale-110 group-hover:bg-primary/20">
                   <Plus className="h-6 w-6 text-primary transition-transform duration-300 group-hover:rotate-90" />
                 </div>
-                <span className="text-lg font-medium text-foreground transition-colors group-hover:text-primary">Create New Trip</span>
-                <span className="mt-1 text-sm text-muted-foreground">Plan your next adventure</span>
+                <span className="text-lg font-medium text-foreground transition-colors group-hover:text-primary">{canCreateMoreTrips ? "Create New Trip" : "Trip limit reached"}</span>
+                <span className="mt-1 text-center text-sm text-muted-foreground">{canCreateMoreTrips ? "Plan your next adventure" : "Upgrade to create more trips"}</span>
               </button>
 
               {filteredItineraries.map((itinerary) => (
@@ -214,30 +240,36 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
                     <div className="absolute inset-0 z-10 bg-gradient-to-t from-black/90 via-black/45 to-black/5" />
                     <PhotoAttribution image={itinerary.heroImage} className="absolute bottom-1 right-2 z-30 max-w-[42%] truncate" />
 
-                    <form
-                      action={async (formData) => {
-                        addOptimisticTripAction({
-                          type: "favorite",
-                          itineraryId: itinerary.id,
-                          isFavorite: !itinerary.isFavorite,
-                        });
-                        await toggleItineraryFavoriteAction(formData);
-                      }}
-                      onClick={(e) => e.stopPropagation()}
-                      className="absolute right-3 top-3 z-30"
-                    >
-                      <input type="hidden" name="itineraryId" value={itinerary.id} />
-                      <input type="hidden" name="isFavorite" value={String(!itinerary.isFavorite)} />
-                      <button
-                        type="submit"
-                        aria-label={itinerary.isFavorite ? "Remove from favorites" : "Add to favorites"}
-                        className={`flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-md transition-all duration-200 ${
-                          itinerary.isFavorite ? "bg-red-500/90 text-white" : "bg-black/30 text-white hover:bg-black/50"
-                        }`}
+                    {itinerary.canFavorite !== false ? (
+                      <form
+                        action={async (formData) => {
+                          addOptimisticTripAction({
+                            type: "favorite",
+                            itineraryId: itinerary.id,
+                            isFavorite: !itinerary.isFavorite,
+                          });
+                          await toggleItineraryFavoriteAction(formData);
+                        }}
+                        onClick={(e) => e.stopPropagation()}
+                        className="absolute right-3 top-3 z-30"
                       >
-                        <Heart className={`h-4 w-4 ${itinerary.isFavorite ? "fill-current" : ""}`} />
-                      </button>
-                    </form>
+                        <input type="hidden" name="itineraryId" value={itinerary.id} />
+                        <input type="hidden" name="isFavorite" value={String(!itinerary.isFavorite)} />
+                        <button
+                          type="submit"
+                          aria-label={itinerary.isFavorite ? "Remove from favorites" : "Add to favorites"}
+                          className={`flex h-9 w-9 items-center justify-center rounded-full backdrop-blur-md transition-all duration-200 ${
+                            itinerary.isFavorite ? "bg-red-500/90 text-white" : "bg-black/30 text-white hover:bg-black/50"
+                          }`}
+                        >
+                          <Heart className={`h-4 w-4 ${itinerary.isFavorite ? "fill-current" : ""}`} />
+                        </button>
+                      </form>
+                    ) : itinerary.sharedLabel ? (
+                      <span className="absolute right-3 top-3 z-30 rounded-full bg-sky-500/90 px-3 py-1 text-xs font-semibold text-white shadow-sm backdrop-blur-md">
+                        {itinerary.sharedLabel}
+                      </span>
+                    ) : null}
 
                     <div className="absolute bottom-6 left-3 right-3 z-20 rounded-xl bg-black/35 p-2.5 backdrop-blur-[2px]">
                       <h3 className="line-clamp-2 text-lg font-semibold leading-tight text-white drop-shadow-lg">{itinerary.title}</h3>
@@ -282,7 +314,22 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
                             <Edit3 className="h-4 w-4" />
                             Edit
                           </button>
-                          {confirmDeleteId === itinerary.id ? (
+                          {itinerary.accessRole === "owner" ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setShowDropdown(null);
+                                setConfirmDeleteId(null);
+                                setCollaborateTripId(itinerary.id);
+                              }}
+                              className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-foreground transition-colors hover:bg-secondary"
+                            >
+                              <Users className="h-4 w-4" />
+                              Collaborate
+                            </button>
+                          ) : null}
+                          {itinerary.canDelete !== false && confirmDeleteId === itinerary.id ? (
                             <form
                               action={async (formData) => {
                                 addOptimisticTripAction({ type: "delete", itineraryId: itinerary.id });
@@ -298,7 +345,7 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
                                 Confirm delete
                               </button>
                             </form>
-                          ) : (
+                          ) : itinerary.canDelete !== false ? (
                             <button
                               type="button"
                               onClick={(e) => {
@@ -310,7 +357,7 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
                               <Trash2 className="h-4 w-4" />
                               Delete
                             </button>
-                          )}
+                          ) : null}
                         </div>
                       </>
                     ) : null}
@@ -322,6 +369,7 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
                         <Calendar className="h-4 w-4" />
                         {itinerary.dates}
                       </div>
+                      {itinerary.sharedLabel ? <span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-xs font-medium text-sky-400">{itinerary.sharedLabel}</span> : null}
                     </div>
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2">
@@ -421,11 +469,11 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
                   {startDate && endDate ? (
                     <>
                       Your trip will be <span className="font-semibold text-primary">{dayCount} day{dayCount > 1 ? "s" : ""}</span>
-                      {dayCount === 7 ? <span className="text-muted-foreground"> (maximum)</span> : null}
+                      {dayCount === maxDaysPerTrip ? <span className="text-muted-foreground"> (maximum)</span> : null}
                     </>
                   ) : (
                     <>
-                      No dates set - a <span className="font-semibold text-primary">1-day</span> itinerary will be generated. Max is <span className="font-semibold text-primary">7 days</span>.
+                      No dates set - a <span className="font-semibold text-primary">1-day</span> itinerary will be generated. Max is <span className="font-semibold text-primary">{maxDaysPerTrip} days</span>.
                     </>
                   )}
                 </p>
@@ -446,6 +494,7 @@ export function V0AppShell({ trips, profile, initialTab = "trips" }: { trips: Tr
           </div>
         ) : null}
       </main>
+      {collaborateTripId ? <CollaborationModal itineraryId={collaborateTripId} onClose={() => setCollaborateTripId(null)} /> : null}
     </div>
   );
 }

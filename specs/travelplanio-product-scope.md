@@ -1,6 +1,6 @@
 # Travelplanio Product Scope
 
-Travelplanio is an AI-powered itinerary planner for one destination at a time. It helps travelers quickly generate, save, edit, map, and share simple day-by-day travel plans.
+Travelplanio is an AI-powered itinerary planner for one destination at a time. It helps travelers quickly generate, save, edit, map, and collaborate on simple day-by-day travel plans.
 
 ## Product Goals
 
@@ -8,8 +8,9 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 - Visitors can open the itinerary creation form and enter destination/dates before creating an account.
 - Users can sign up, log in, and manage their own saved itineraries.
 - Users can generate a structured itinerary for one destination using optional start and end dates.
-- Users can save, revise, reorder, and share generated itineraries.
-- Shared itineraries can be viewed by anyone only when the owner enables public sharing.
+- Users can save, revise, reorder, and collaborate on generated itineraries.
+- Users can privately invite existing Travelplanio users to collaborate on an itinerary.
+- Users can upgrade through Stripe-hosted Checkout and manage billing through the Stripe-hosted Customer Portal.
 - The first version is English-only, simple, robust, production-oriented, and avoids unnecessary abstractions.
 
 ## MVP Scope
@@ -26,6 +27,13 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 - AI output is structured JSON and must pass validation before persistence.
 - Users can save generated itineraries.
 - Users can add Google Place-backed activities, delete activities, and reorder activities within days. Activity details are provider-backed and not manually edited in the first version.
+- Free supports up to 5 basic trips, 3 days/trip, 1 AI trip/month, 3 smart AI edits/month, private saved trip workspaces, no collaboration, and no full trip recreation.
+- Trip Pass costs $4.99 one-time and unlocks one specific itinerary for up to 21 days, 1 AI trip generation, 30 smart AI edits, collaboration, and 1 full trip recreation.
+- Pro costs $39.99/year or $4.99/month and unlocks up to 20 premium trips, 21 days/trip, 10 AI trips/month, 100 smart AI edits/month, collaboration, and 5 full trip recreations/month.
+- All tiers support up to 12 activities/stops per day.
+- Owners can invite existing Travelplanio users as editor collaborators on a saved itinerary.
+- Editor collaborators can view shared trips from their own account and edit itinerary content where editing features already exist.
+- Collaborators cannot delete the trip, remove the owner, manage collaborators, or manage billing/entitlements.
 - Desktop view shows itinerary/activity panels on the left and an interactive map on the right.
 - Mobile view lets users switch between itinerary and map views.
 - Landing secondary demo CTAs open a public read-only example itinerary instead of fake video behavior.
@@ -50,11 +58,16 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 ## Out of Scope for MVP
 
 - Multi-destination trips.
-- Collaborative editing.
+- Public itinerary discovery.
+- Anonymous collaboration.
+- Anyone-with-link editing.
+- Public read-only user itinerary sharing.
+- Pending email invites for users who do not exist.
 - Real-time multiplayer presence.
+- Comments.
+- Ownership transfer.
 - Offline mode.
-- Payments or subscriptions backend implementation.
-- Landing pricing display shows the intended Free, Trip Pass, and Pro model before checkout is implemented.
+- Custom payment forms, embedded checkout, Payment Element, and in-app card collection.
 - Duplicate-trip behavior, account settings, notification preferences, subscription management, and public trip exploration.
 - Native mobile apps.
 - User-selectable map styles such as satellite, outdoor, or watercolor.
@@ -65,8 +78,12 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 
 ## Constraints
 
-- Users can only edit their own itineraries.
-- Shared itineraries are read-only for non-owners.
+- Users can edit itineraries they own or itineraries where they are authenticated editor collaborators.
+- Collaboration requires Pro or an active Trip Pass for the itinerary.
+- Paid access is granted from verified Stripe webhook events, not from success URLs.
+- Stripe Customers are created lazily when checkout or billing management starts, not on signup.
+- Public read-only user itinerary sharing is out of scope for MVP; collaboration is private and authenticated.
+- Collaboration invites only target existing Travelplanio users.
 - Supabase service role keys and AI API keys are never exposed to the browser.
 - AI responses are validated before saving.
 - Phase 2 needs should influence data shape, not add MVP UI or behavior.
@@ -75,7 +92,7 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 ## Related Specs
 
 - [Itinerary Planning](./itinerary-planning.md) - itinerary generation, editing, map behavior, and place data.
-- [Accounts, Data, and Sharing](./accounts-data-sharing.md) - auth, ownership, sharing, database, and RLS.
+- [Accounts, Data, and Sharing](./accounts-data-sharing.md) - auth, ownership, collaboration, database, and RLS.
 - [Application Architecture](./application-architecture.md) - framework, routes, components, and integration choices.
 
 ## Source

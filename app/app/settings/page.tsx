@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, Bell, Calendar, CreditCard, HelpCircle, Lock, Mail, UserCircle } from "lucide-react";
 import { redirect } from "next/navigation";
@@ -5,11 +6,20 @@ import { redirect } from "next/navigation";
 import { ProfileForm } from "@/components/auth/profile-form";
 import { AccountControls } from "@/components/navigation/account-controls";
 import { Button } from "@/components/ui/button";
+import { openBillingPortalAction, startProCheckoutAction } from "@/lib/billing/actions";
+import { getTripEntitlement, getUserBillingState } from "@/lib/billing/entitlements";
 import { getDictionary } from "@/lib/i18n/dictionaries";
+import { NOINDEX_ROBOTS } from "@/lib/seo";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Account Settings",
+  description: "Manage your Travelplanio profile.",
+  robots: NOINDEX_ROBOTS,
+};
 
 type SettingsPageProps = {
   searchParams: Promise<{ section?: string }>;
@@ -36,6 +46,7 @@ export default async function AccountSettingsPage({ searchParams }: SettingsPage
   const { section } = await searchParams;
   const activeSection = sections.some((item) => item.id === section) ? section! : "profile";
   const { data: profile } = await supabase.from("profiles").select("username, display_name, created_at").eq("id", user.id).single();
+  const [billingState, entitlement] = await Promise.all([getUserBillingState(user.id, supabase), getTripEntitlement(user.id, null, supabase)]);
   const copy = getDictionary("en").app;
   const username = profile?.username ?? copy.traveler.toLowerCase();
   const displayName = profile?.display_name ?? copy.traveler;
@@ -116,6 +127,8 @@ export default async function AccountSettingsPage({ searchParams }: SettingsPage
                   <ProfileForm username={username} displayName={displayName} />
                 </div>
               </div>
+            ) : activeSection === "subscription" ? (
+              <BillingSection billing={billingState} maxDaysPerTrip={entitlement.limits.maxDaysPerTrip} />
             ) : (
               <ComingSoonSection section={sections.find((item) => item.id === activeSection)?.label ?? "Settings"} />
             )}
@@ -123,6 +136,83 @@ export default async function AccountSettingsPage({ searchParams }: SettingsPage
         </div>
       </div>
     </main>
+  );
+}
+
+function formatBillingDate(value: string | null) {
+  if (!value) return null;
+  return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(new Date(value));
+}
+
+function BillingSection({
+  billing,
+  maxDaysPerTrip,
+}: {
+  billing: Awaited<ReturnType<typeof getUserBillingState>>;
+  maxDaysPerTrip: number;
+}) {
+  const isPro = billing.plan === "pro";
+  const periodEnd = formatBillingDate(billing.currentPeriodEnd);
+  const status = billing.subscriptionStatus;
+
+  return (
+    <div className="grid gap-6">
+      <div>
+        <p className="text-sm font-medium uppercase tracking-wide text-primary">Subscription</p>
+        <h2 className="mt-2 text-2xl font-bold">{isPro ? "You are on Pro." : "You are on the Free plan."}</h2>
+        <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">
+          {isPro
+            ? status === "past_due"
+              ? "There is a payment issue with your Pro subscription."
+              : periodEnd
+                ? `Renews on ${periodEnd}.`
+                : "Your Pro features are active."
+            : "Upgrade to Pro to unlock premium trips, collaboration, and more AI edits."}
+        </p>
+      </div>
+
+      <div className="grid gap-3 rounded-2xl border border-border bg-background/45 p-4 sm:grid-cols-3">
+        <BillingMetric label={isPro ? "Premium trips" : "Basic trips"} value={isPro ? "20" : "5"} />
+        <BillingMetric label="Days per trip" value={String(maxDaysPerTrip)} />
+        <BillingMetric label="AI edits/month" value={isPro ? "100" : "3"} />
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <form action={startProCheckoutAction}>
+          <input type="hidden" name="interval" value="yearly" />
+          <Button type="submit" className="h-11 w-full bg-primary text-primary-foreground hover:bg-primary/90">
+            Go Pro yearly
+          </Button>
+        </form>
+        <form action={startProCheckoutAction}>
+          <input type="hidden" name="interval" value="monthly" />
+          <Button type="submit" variant="outline" className="h-11 w-full">
+            Go Pro monthly
+          </Button>
+        </form>
+        {billing.stripeCustomerId ? (
+          <form action={openBillingPortalAction}>
+            <Button type="submit" variant="outline" className="h-11 w-full">
+              Manage billing
+            </Button>
+          </form>
+        ) : null}
+      </div>
+
+      <div className="rounded-2xl border border-border bg-background/45 p-4">
+        <h3 className="text-sm font-semibold text-foreground">Trip Passes</h3>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">Trip Passes unlock premium features for specific trips. They are separate from your account-wide Pro plan.</p>
+      </div>
+    </div>
+  );
+}
+
+function BillingMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-border bg-card p-3">
+      <p className="text-xs uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="mt-1 text-2xl font-bold text-foreground">{value}</p>
+    </div>
   );
 }
 

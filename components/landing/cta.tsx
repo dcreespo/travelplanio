@@ -20,7 +20,7 @@ export function CTA() {
             </div>
 
             <h2 className="text-balance mb-4 text-3xl font-bold text-card-foreground transition-colors duration-500 group-hover:text-primary/90 sm:text-4xl md:text-5xl">Ready to plan your next adventure?</h2>
-            <p className="mx-auto mb-8 max-w-xl text-lg text-muted-foreground">Join 50,000+ travelers who use Travelplanio to create unforgettable journeys. Start planning for free today.</p>
+            <p className="mx-auto mb-8 max-w-xl text-lg text-muted-foreground">Create an AI-generated itinerary for one destination, then refine the days, places, and route before your trip.</p>
             <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
               <Button asChild size="lg" className="btn-bounce bg-primary px-8 py-6 text-base text-primary-foreground transition-all duration-300 hover:bg-primary/90 hover:shadow-xl hover:shadow-primary/30 group/btn">
                 <Link href="/new">

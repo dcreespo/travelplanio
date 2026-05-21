@@ -1,4 +1,4 @@
-import { CalendarDays, Star } from "lucide-react";
+import { CalendarDays, Route } from "lucide-react";
 
 import { getDictionary } from "@/lib/i18n/dictionaries";
 
@@ -49,10 +49,8 @@ export function LandingRoutePreview() {
           </div>
         </div>
         <div className="col-span-full flex flex-wrap items-center gap-2 border-t bg-card px-4 py-3 text-sm text-muted-foreground">
-          {Array.from({ length: 5 }).map((_, index) => (
-            <Star key={index} className="size-4 fill-primary text-primary" />
-          ))}
-          {dictionary.preview.rating}
+          <Route className="size-4 text-primary" />
+          Editable day plan with mapped stops.
         </div>
       </div>
     </div>

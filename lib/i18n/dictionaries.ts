@@ -1,13 +1,12 @@
 const dictionaries = {
   en: {
     metadata: {
-      title: "Travelplanio | AI itinerary planner for focused trips",
-      description: "Plan a route-ready itinerary for one destination with AI, editable cards, maps, and shareable read-only trip pages.",
+      title: "Travelplanio | AI Trip Planner for Editable Itineraries",
+      description: "Generate editable, map-based travel itineraries with AI. Plan days, activities, walking routes, and trip details in minutes with Travelplanio.",
     },
     nav: {
       whyUs: "Why us",
       workflow: "Workflow",
-      reviews: "Reviews",
       faq: "FAQ",
       signIn: "Sign in",
       signOut: "Sign out",
@@ -24,7 +23,7 @@ const dictionaries = {
     hero: {
       badge: "AI travel planning for one destination at a time",
       title: "Turn a destination into a clean, mapped itinerary in minutes.",
-      subtitle: "Travelplanio creates structured day plans with morning activities, lunch, afternoon stops, dinner, and a logical route you can edit before sharing.",
+      subtitle: "Travelplanio creates structured day plans with activities, meals, walking times, and map-based routes you can edit before sharing.",
       primaryCta: "Plan my trip",
       secondaryCta: "Open app",
       bullets: ["Validated plans", "Map-first routes", "English-only"],
@@ -35,8 +34,7 @@ const dictionaries = {
       private: "Private",
       stops: ["Morning: Sainte-Chapelle", "Morning: Louvre courtyard", "Lunch: Palais Royal", "Afternoon: Tuileries walk", "Afternoon: Musee d'Orsay", "Dinner: Saint-Germain"],
       noteTitle: "A route that reads like a plan, not a prompt",
-      noteBody: "Cards, map pins, sharing, and editing stay in one workspace.",
-      rating: "4.9 average rating from travelers planning city breaks.",
+      noteBody: "Cards, map pins, collaboration, and editing stay in one workspace.",
     },
     landing: {
       whyLabel: "Why choose Travelplanio?",
@@ -68,8 +66,8 @@ const dictionaries = {
           description: "Numbered stops and map context help you spot days that are too scattered.",
         },
         {
-          title: "Share when it is ready",
-          description: "Publish a read-only page only when you want someone else to see the plan.",
+          title: "Collaborate when it is ready",
+          description: "Invite collaborators when you want someone else to help refine the plan.",
         },
         {
           title: "Built for focused trips",
@@ -88,24 +86,8 @@ const dictionaries = {
           description: "Get a structured day with activities, meals, and mapped stop order.",
         },
         {
-          title: "Edit and share",
-          description: "Adjust the plan, reorder stops, then publish a read-only link when ready.",
-        },
-      ],
-      reviewsLabel: "Traveler feedback",
-      reviewsTitle: "Designed for travelers who want the plan, not a wall of text.",
-      reviews: [
-        {
-          quote: "The route view made it obvious which stops belonged together. I edited the day in minutes.",
-          name: "Maya R. - Paris weekend",
-        },
-        {
-          quote: "I liked that the plan was private first, then shareable when I was ready.",
-          name: "Daniel S. - family trip to Lisbon",
-        },
-        {
-          quote: "The itinerary cards were cleaner than any AI chat response I tried before.",
-          name: "Lucia M. - Rome city break",
+          title: "Edit and collaborate",
+          description: "Adjust the plan, reorder stops, then invite collaborators when you are ready.",
         },
       ],
       faqLabel: "Frequently asked questions",
@@ -120,8 +102,8 @@ const dictionaries = {
           answer: "Yes. If you do not add dates, it creates a focused one-day itinerary that you can expand from later.",
         },
         {
-          question: "Can other people edit my shared itinerary?",
-          answer: "No. Shared itineraries are read-only for visitors. Only the owner can edit the saved plan.",
+          question: "Can other people edit my itinerary?",
+          answer: "Yes. Trip owners can invite existing Travelplanio users as editor collaborators.",
         },
         {
           question: "Is this better for city breaks or long multi-country trips?",
@@ -130,21 +112,21 @@ const dictionaries = {
       ],
     },
     footer: {
-      body: "AI itinerary planning for one destination at a time, with editable days, mapped stops, and owner-controlled sharing.",
+      body: "AI itinerary planning for one destination at a time, with editable days, mapped stops, and collaboration.",
       copyright: "(c) 2026 Travelplanio. All rights reserved.",
     },
     auth: {
       welcomeBack: "Welcome back",
       loginTitle: "Sign in to Travelplanio",
       loginBody: "Open your dashboard, continue an itinerary, or jump into your profile from the shared navigation.",
-      loginPoints: ["Recent itineraries stay editable from the dashboard.", "Public sharing remains owner-controlled.", "Account settings are available from the avatar menu."],
+      loginPoints: ["Recent itineraries stay editable from the dashboard.", "Trip collaboration remains owner-controlled.", "Account settings are available from the avatar menu."],
       accountAccess: "Account access",
       accountAccessBody: "Use the email and password connected to your saved trips.",
       createAccount: "Create an account",
       createWorkspace: "Create your workspace",
       signupTitle: "Start with one destination and a clean route.",
-      signupBody: "Your account stores generated itineraries, owner-only edits, and public sharing controls.",
-      signupPoints: ["Username and display name identify your profile.", "Itineraries stay private until you publish them.", "Generated places are saved as editable cards."],
+      signupBody: "Your account stores generated itineraries, owner-only edits, and collaboration controls.",
+      signupPoints: ["Username and display name identify your profile.", "Itineraries stay private to your account and collaborators.", "Generated places are saved as editable cards."],
       createAccountTitle: "Create account",
       createAccountBody: "Email, password, username, and display name are required for the MVP account model.",
       signInInstead: "Sign in instead",
@@ -164,7 +146,7 @@ const dictionaries = {
     app: {
       signedInAs: "Signed in as",
       welcome: "Welcome",
-      dashboardIntro: "Plan one destination at a time, keep each day editable, and publish only when the itinerary is ready to share.",
+      dashboardIntro: "Plan one destination at a time, keep each day editable, and invite collaborators when the itinerary is ready.",
       newItinerary: "New itinerary",
       saved: "Saved",
       public: "Public",
@@ -176,8 +158,8 @@ const dictionaries = {
       noItinerariesTitle: "No itineraries yet",
       noItinerariesBody: "Create your first destination plan and it will appear here.",
       planningFlow: "Planning flow",
-      planningFlowDescription: "Each itinerary moves from generation to editing, mapping, and optional public sharing.",
-      flowItems: ["Generate structured days", "Edit and reorder activities", "Review map route", "Publish read-only page"],
+      planningFlowDescription: "Each itinerary moves from generation to editing, mapping, and optional collaboration.",
+      flowItems: ["Generate structured days", "Edit and reorder activities", "Review map route", "Invite collaborators"],
       viewProfile: "View profile",
       newLabel: "New itinerary",
       newTitle: "Generate a route-ready plan.",

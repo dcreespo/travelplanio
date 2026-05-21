@@ -1,12 +1,21 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { V0AppShell, type TripCardView } from "@/components/app/v0-app-shell";
 import type { ActivityPlaceImage } from "@/components/itinerary/types";
 import { defaultTravelImageSrc } from "@/components/travel/default-travel-image";
+import { getTripEntitlement } from "@/lib/billing/entitlements";
 import { formatDestinationLabel } from "@/lib/format/destination";
+import { NOINDEX_ROBOTS } from "@/lib/seo";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: "Dashboard",
+  description: "Your saved Travelplanio itineraries.",
+  robots: NOINDEX_ROBOTS,
+};
 
 function formatTripDates(startDate: string | null, endDate: string | null) {
   if (!startDate && !endDate) {
@@ -70,12 +79,29 @@ export default async function DashboardPage() {
     redirect("/login");
   }
 
-  const [{ data: profile }, { data: itineraries }] = await Promise.all([
+  const entitlement = await getTripEntitlement(user.id, null, supabase);
+  const [{ data: profile }, { data: ownedItineraries }, { data: collaboratorRows }] = await Promise.all([
     supabase.from("profiles").select("username, display_name").eq("id", user.id).single(),
-    supabase.from("itineraries").select("id, title, destination, start_date, end_date, updated_at, is_public, is_favorite").order("updated_at", { ascending: false }),
+    supabase
+      .from("itineraries")
+      .select("id, owner_id, title, destination, start_date, end_date, updated_at, is_public, is_favorite")
+      .eq("owner_id", user.id)
+      .order("updated_at", { ascending: false }),
+    supabase.from("itinerary_collaborators").select("itinerary_id, role").eq("user_id", user.id),
   ]);
 
-  const itineraryIds = (itineraries ?? []).map((itinerary) => itinerary.id);
+  const sharedItineraryIds = (collaboratorRows ?? []).map((row) => row.itinerary_id as string);
+  const { data: sharedItineraries } = sharedItineraryIds.length
+    ? await supabase
+        .from("itineraries")
+        .select("id, owner_id, title, destination, start_date, end_date, updated_at, is_public, is_favorite")
+        .in("id", sharedItineraryIds)
+    : { data: [] };
+  const ownedTripViews = (ownedItineraries ?? []).map((itinerary) => ({ ...itinerary, accessRole: "owner" as const }));
+  const ownedIds = new Set(ownedTripViews.map((itinerary) => itinerary.id));
+  const sharedTripViews = (sharedItineraries ?? []).filter((itinerary) => !ownedIds.has(itinerary.id)).map((itinerary) => ({ ...itinerary, accessRole: "editor" as const }));
+  const itineraries = [...ownedTripViews, ...sharedTripViews].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
+  const itineraryIds = itineraries.map((itinerary) => itinerary.id);
   const [{ data: days, error: daysError }, { data: activities, error: activitiesError }] = itineraryIds.length
     ? await Promise.all([
         supabase.from("itinerary_days").select("itinerary_id").in("itinerary_id", itineraryIds),
@@ -104,8 +130,20 @@ export default async function DashboardPage() {
     image: defaultTravelImageSrc,
     heroImage: selectTripHeroImage(itinerary.id, activities ?? []),
     lastEdited: formatLastEdited(itinerary.updated_at),
-    isFavorite: itinerary.is_favorite,
+    isFavorite: itinerary.accessRole === "owner" ? itinerary.is_favorite : false,
+    accessRole: itinerary.accessRole,
+    sharedLabel: itinerary.accessRole === "editor" ? "Shared with you" : undefined,
+    canDelete: itinerary.accessRole === "owner",
+    canFavorite: itinerary.accessRole === "owner",
   }));
 
-  return <V0AppShell trips={trips} profile={profile ? { ...profile, email: user.email } : { email: user.email }} />;
+  return (
+    <V0AppShell
+      trips={trips}
+      profile={profile ? { ...profile, email: user.email } : { email: user.email }}
+      maxDaysPerTrip={entitlement.limits.maxDaysPerTrip}
+      maxOwnedTrips={entitlement.kind === "pro" ? entitlement.limits.maxPremiumTrips : entitlement.limits.maxTrips}
+      ownedTripCount={(ownedItineraries ?? []).length}
+    />
+  );
 }

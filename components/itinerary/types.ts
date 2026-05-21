@@ -50,6 +50,7 @@ export type ItineraryDay = {
 
 export type ItineraryViewModel = {
   id: string;
+  owner_id?: string;
   title: string;
   destination: string;
   start_date: string | null;
@@ -59,7 +60,27 @@ export type ItineraryViewModel = {
   days: ItineraryDay[];
 };
 
+export type ItineraryAccessRole = "owner" | "editor" | "public_readonly" | "none";
+
+export type ItineraryAccessView = {
+  role: ItineraryAccessRole;
+  canView: boolean;
+  canEditContent: boolean;
+  canManageCollaborators: boolean;
+  canDeleteTrip: boolean;
+  canManagePublicSharing: boolean;
+  canFavorite: boolean;
+  canUseAiActions: boolean;
+};
+
 export type ItineraryComponentProps = {
   itinerary: ItineraryViewModel;
   readonly?: boolean;
+};
+
+export type ItineraryBillingView = {
+  entitlementKind: "free" | "trip_pass" | "pro";
+  maxDaysPerTrip: number;
+  maxActivitiesPerDay: number;
+  canUseCollaboration: boolean;
 };

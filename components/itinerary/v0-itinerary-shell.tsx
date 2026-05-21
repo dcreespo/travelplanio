@@ -14,34 +14,52 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Copy,
   GripVertical,
   ExternalLink,
   Globe,
   Heart,
-  Lock,
   MapPin,
   MoreVertical,
   Pencil,
   Phone,
   Plus,
   Route,
-  Share2,
   Sparkles,
   Star,
   Trash2,
-  UtensilsCrossed,
+  UserPlus,
+  Users,
   X,
 } from "lucide-react";
 
 import { ItineraryMap, isValidMapPoint } from "@/components/itinerary/itinerary-map";
 import type { MapPoi, MapPoint } from "@/components/itinerary/map-types";
-import type { ItineraryActivity, ItineraryDay, ItineraryViewModel } from "@/components/itinerary/types";
+import type { ItineraryAccessView, ItineraryActivity, ItineraryBillingView, ItineraryDay, ItineraryViewModel } from "@/components/itinerary/types";
 import { AccountControls } from "@/components/navigation/account-controls";
 import { PhotoAttribution, PlaceImage } from "@/components/travel/place-image";
 import { Button } from "@/components/ui/button";
+import { startTripPassCheckoutAction } from "@/lib/billing/actions";
 import { formatDestinationLabel } from "@/lib/format/destination";
 import { cn } from "@/lib/utils";
+import {
+  adjustActivityDetails,
+  adjustDayPace,
+  applyAiEditRun,
+  cancelAiEditRun,
+  generateTripTitleSuggestions,
+  proposeActivityReplacement,
+  regenerateDay,
+  regenerateTrip,
+} from "@/lib/itinerary/ai-edit-actions";
+import type { AiEditActionResponse, AiEditRunPreview, ResolvedAiActivity } from "@/lib/itinerary/ai-edit-schemas";
+import {
+  addItineraryCollaborator,
+  listItineraryCollaborators,
+  removeItineraryCollaborator,
+  searchUsersForCollaboration,
+  type CollaborationUserResult,
+  type ItineraryCollaboratorView,
+} from "@/lib/itinerary/collaboration-actions";
 import {
   addActivityAction,
   addPoiToTripAction,
@@ -53,23 +71,10 @@ import {
   toggleItineraryFavoriteAction,
   updateDayAction,
   updateItineraryTitleAction,
-  updateShareAction,
 } from "@/lib/itinerary/mutations";
 import type { ActivityTransferEstimate } from "@/components/itinerary/types";
 
-const SLOT_LABELS: Record<ItineraryActivity["time_slot"], string> = {
-  morning: "Morning",
-  lunch: "Lunch",
-  afternoon: "Afternoon",
-  dinner: "Dinner",
-};
-
-const SLOT_STYLES: Record<ItineraryActivity["time_slot"], string> = {
-  morning: "border-amber-500/30 bg-amber-500/10 text-amber-300",
-  lunch: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
-  afternoon: "border-sky-500/30 bg-sky-500/10 text-sky-300",
-  dinner: "border-violet-500/30 bg-violet-500/10 text-violet-300",
-};
+const CATEGORY_CHIP_CLASS = "inline-flex items-center rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-300";
 
 function formatDate(date: string | null, fallbackDay: number) {
   if (!date) return `Day ${fallbackDay}`;
@@ -261,25 +266,41 @@ type MapPoiDetails = MapPoi & {
   photoAttributionHtml: string | null;
 };
 
+type ActiveAiModal =
+  | { scope: "trip" }
+  | { scope: "title" }
+  | { scope: "day"; dayId: string }
+  | { scope: "activity"; activityId: string };
+
 export function V0ItineraryShell({
   itinerary,
   readonly = false,
+  access,
   accountProfile = null,
   demo = false,
+  billing,
 }: {
   itinerary: ItineraryViewModel;
   readonly?: boolean;
+  access?: ItineraryAccessView;
   initialEditMode?: boolean;
   accountProfile?: AccountProfile;
   demo?: boolean;
+  billing?: ItineraryBillingView;
 }) {
   const router = useRouter();
   const sortedDayModels = useMemo(() => sortDays(itinerary.days), [itinerary.days]);
   const [activeDayId, setActiveDayId] = useState(() => sortedDayModels[0]?.id ?? "");
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(null);
-  const isEditing = !readonly && !demo;
+  const canEditContent = !demo && (access?.canEditContent ?? !readonly);
+  const canUseAiActions = !demo && (access?.canUseAiActions ?? canEditContent);
+  const canFavorite = !demo && (access?.canFavorite ?? canEditContent);
+  const canDeleteTrip = !demo && (access?.canDeleteTrip ?? canEditContent);
+  const canManageCollaborators = !demo && (access?.canManageCollaborators ?? canEditContent) && (billing?.canUseCollaboration ?? true);
+  const canUnlockTrip = !demo && access?.role === "owner" && billing?.entitlementKind === "free";
+  const isCollaborator = access?.role === "editor";
+  const isEditing = canEditContent;
   const [shareOpen, setShareOpen] = useState(false);
-  const [linkCopied, setLinkCopied] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editingTripTitle, setEditingTripTitle] = useState(false);
   const [editingDay, setEditingDay] = useState(false);
@@ -292,6 +313,7 @@ export function V0ItineraryShell({
   const [isPoiDetailsLoading, setIsPoiDetailsLoading] = useState(false);
   const [isActivityDetailsLoading, setIsActivityDetailsLoading] = useState(false);
   const [isAddingPoi, setIsAddingPoi] = useState(false);
+  const [activeAiModal, setActiveAiModal] = useState<ActiveAiModal | null>(null);
   const [optimisticTitle, setOptimisticTitle] = useState(itinerary.title);
   const [optimisticDays, setOptimisticDays] = useState<Record<string, Partial<Pick<ItineraryDay, "title" | "summary" | "date">>>>({});
   const [optimisticActivities, setOptimisticActivities] = useState<Record<string, Partial<ItineraryActivity>>>({});
@@ -403,9 +425,11 @@ export function V0ItineraryShell({
   );
   const selectedActivity = activities.find((activity) => activity.id === selectedActivityId) ?? null;
   const effectiveSelectedActivityId = selectedActivity?.id ?? null;
-  const canAddDay = sortedDays.length < 7;
+  const maxDaysPerTrip = billing?.maxDaysPerTrip ?? 7;
+  const maxActivitiesPerDay = billing?.maxActivitiesPerDay ?? 12;
+  const canAddDay = sortedDays.length < maxDaysPerTrip;
   const canDeleteDay = sortedDays.length > 1;
-  const canAddActivity = activities.length < 8;
+  const canAddActivity = activities.length < maxActivitiesPerDay;
 
   useEffect(() => {
     if (!selectedActivity?.google_place_id) {
@@ -489,12 +513,6 @@ export function V0ItineraryShell({
       top: Math.max(0, targetTop),
       behavior: "smooth",
     });
-  }
-
-  function handleCopyLink(url?: string) {
-    navigator.clipboard.writeText(url ?? window.location.href);
-    setLinkCopied(true);
-    setTimeout(() => setLinkCopied(false), 2000);
   }
 
   function persistActivityOrder(dayId: string, activityIds: string[]) {
@@ -582,7 +600,7 @@ export function V0ItineraryShell({
   async function addActivityOptimistically(formData: FormData, after: () => void) {
     const dayId = String(formData.get("dayId") ?? "");
     const currentActivities = dayId === activeDay?.id ? activities : [];
-    if (currentActivities.length >= 8) return;
+    if (currentActivities.length >= maxActivitiesPerDay) return;
 
     const optimisticActivity: ItineraryActivity = {
       id: createOptimisticId("optimistic-activity"),
@@ -659,7 +677,7 @@ export function V0ItineraryShell({
                   {demo ? "Back to landing" : "My Trips"}
                 </Link>
                 <div className="flex shrink-0 items-center gap-1">
-                  {!readonly ? (
+                  {canFavorite ? (
                     <form
                       action={async (formData) => {
                         setOptimisticFavorite(!optimisticFavorite);
@@ -672,42 +690,47 @@ export function V0ItineraryShell({
                         <Heart className={cn("h-4 w-4", optimisticFavorite ? "fill-current" : null)} />
                       </Button>
                     </form>
-                  ) : (
+                  ) : !canEditContent ? (
                     <span className="rounded-full border border-border bg-secondary px-3 py-1 text-xs text-muted-foreground">Read-only</span>
-                  )}
+                  ) : isCollaborator ? (
+                    <span className="rounded-full border border-sky-500/25 bg-sky-500/10 px-3 py-1 text-xs font-medium text-sky-300">Collaborator</span>
+                  ) : null}
 
-                  {!readonly && !demo ? (
-                    <Button type="button" variant="ghost" size="icon-sm" className="text-muted-foreground hover:bg-primary/10 hover:text-primary focus-visible:bg-primary/10" aria-label="AI trip tools">
+                  {canUseAiActions ? (
+                    <Button type="button" variant="ghost" size="icon-sm" onClick={() => setActiveAiModal({ scope: "trip" })} className="text-muted-foreground hover:bg-primary/10 hover:text-primary focus-visible:bg-primary/10" aria-label="AI trip tools">
                       <Sparkles className="h-4 w-4" />
                     </Button>
                   ) : null}
 
-                  {!demo ? <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setConfirmDelete(false);
-                        setShareOpen((current) => !current);
-                      }}
-                      className="flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
-                      aria-label="Share trip"
-                    >
-                      <Share2 className="h-4 w-4" />
-                    </button>
-                    {shareOpen ? (
-                      <>
-                        <button type="button" className="fixed inset-0 z-40 hidden cursor-default md:block" onClick={() => setShareOpen(false)} aria-label="Close share menu" />
-                        <div className="absolute right-0 top-full z-50 mt-2 hidden w-64 rounded-xl border border-border bg-card p-1 shadow-xl md:block">
-                          <SharePanel itinerary={itinerary} readonly={readonly} linkCopied={linkCopied} onCopy={handleCopyLink} />
-                        </div>
-                        <BottomSheet title="Share this trip" onClose={() => setShareOpen(false)}>
-                          <SharePanel itinerary={itinerary} readonly={readonly} linkCopied={linkCopied} onCopy={handleCopyLink} />
-                        </BottomSheet>
-                      </>
-                    ) : null}
-                  </div> : null}
+                  {canManageCollaborators ? (
+                    <>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => {
+                          setConfirmDelete(false);
+                          setShareOpen(true);
+                        }}
+                        className="text-muted-foreground hover:bg-primary/10 hover:text-primary focus-visible:bg-primary/10"
+                        aria-label="Collaborate"
+                      >
+                        <Users className="h-4 w-4" />
+                      </Button>
+                      {shareOpen ? <CollaborationModal itineraryId={itinerary.id} onClose={() => setShareOpen(false)} /> : null}
+                    </>
+                  ) : null}
 
-                  {!readonly ? (
+                  {canUnlockTrip ? (
+                    <form action={startTripPassCheckoutAction}>
+                      <input type="hidden" name="itineraryId" value={itinerary.id} />
+                      <Button type="submit" size="sm" className="hidden h-8 bg-primary text-primary-foreground hover:bg-primary/90 sm:inline-flex">
+                        Unlock this trip
+                      </Button>
+                    </form>
+                  ) : null}
+
+                  {canDeleteTrip ? (
                     <>
                       <div className="relative">
                         <Button
@@ -737,7 +760,7 @@ export function V0ItineraryShell({
                       </div>
                     </>
                   ) : null}
-                  {!readonly && accountProfile ? <AccountControls profile={accountProfile} /> : null}
+                  {canEditContent && accountProfile ? <AccountControls profile={accountProfile} /> : null}
                 </div>
               </div>
 
@@ -784,7 +807,7 @@ export function V0ItineraryShell({
                         <Button type="button" variant="ghost" size="icon-sm" onClick={() => setEditingTripTitle(true)} aria-label="Edit trip title" className="opacity-100 transition-opacity sm:opacity-0 sm:group-hover/title:opacity-100 sm:focus-visible:opacity-100">
                           <Pencil className="h-4 w-4" />
                         </Button>
-                        <Button type="button" variant="ghost" size="icon-sm" aria-label="AI title tools" className="text-muted-foreground opacity-100 transition-opacity hover:bg-primary/10 hover:text-primary sm:opacity-0 sm:group-hover/title:opacity-100 sm:focus-visible:opacity-100">
+                        <Button type="button" variant="ghost" size="icon-sm" onClick={() => setActiveAiModal({ scope: "title" })} aria-label="AI title tools" className="text-muted-foreground opacity-100 transition-opacity hover:bg-primary/10 hover:text-primary sm:opacity-0 sm:group-hover/title:opacity-100 sm:focus-visible:opacity-100">
                           <Sparkles className="h-4 w-4" />
                         </Button>
                       </>
@@ -859,7 +882,7 @@ export function V0ItineraryShell({
                 {!readonly && isEditing ? (
                   <form action={addDayOptimistically} className="opacity-100 transition-opacity sm:opacity-0 sm:group-hover/days:opacity-100 sm:focus-within:opacity-100">
                     <input type="hidden" name="itineraryId" value={itinerary.id} />
-                    <button type="submit" disabled={!canAddDay} title={canAddDay ? "Add day" : "Maximum 7 days"} className="flex h-14 shrink-0 items-center rounded-xl border border-dashed border-amber-500/30 bg-amber-500/10 px-4 text-sm font-semibold text-amber-200 transition-colors hover:border-amber-500/60 hover:bg-amber-500/15 hover:text-amber-100 disabled:cursor-not-allowed disabled:opacity-50">
+                    <button type="submit" disabled={!canAddDay} title={canAddDay ? "Add day" : `Maximum ${maxDaysPerTrip} days`} className="flex h-14 shrink-0 items-center rounded-xl border border-dashed border-amber-500/30 bg-amber-500/10 px-4 text-sm font-semibold text-amber-200 transition-colors hover:border-amber-500/60 hover:bg-amber-500/15 hover:text-amber-100 disabled:cursor-not-allowed disabled:opacity-50">
                       <Plus className="mr-1 inline h-4 w-4" />
                       Add Day {!canAddDay ? <span className="ml-1 text-[10px] uppercase tracking-wide">Max</span> : null}
                     </button>
@@ -892,7 +915,7 @@ export function V0ItineraryShell({
                         <Button type="button" variant="ghost" size="icon-sm" onClick={() => setEditingDay((current) => !current)} aria-label="Edit day" className="opacity-100 transition-opacity sm:opacity-0 sm:group-hover/day-summary:opacity-100 sm:focus-visible:opacity-100">
                           <Pencil className="h-4 w-4" />
                         </Button>
-                        <Button type="button" variant="ghost" size="icon-sm" aria-label="AI day tools" className="text-muted-foreground opacity-100 transition-opacity hover:bg-primary/10 hover:text-primary sm:opacity-0 sm:group-hover/day-summary:opacity-100 sm:focus-visible:opacity-100">
+                        <Button type="button" variant="ghost" size="icon-sm" onClick={() => setActiveAiModal({ scope: "day", dayId: activeDay.id })} aria-label="AI day tools" className="text-muted-foreground opacity-100 transition-opacity hover:bg-primary/10 hover:text-primary sm:opacity-0 sm:group-hover/day-summary:opacity-100 sm:focus-visible:opacity-100">
                           <Sparkles className="h-4 w-4" />
                         </Button>
                         <div className="relative">
@@ -957,6 +980,7 @@ export function V0ItineraryShell({
                         isConfirmingDelete={confirmActivityDeleteId === activity.id}
                         onConfirmDelete={() => setConfirmActivityDeleteId(activity.id)}
                         onCancelDelete={() => setConfirmActivityDeleteId(null)}
+                        onOpenAi={() => setActiveAiModal({ scope: "activity", activityId: activity.id })}
                         deleteActivity={deleteActivityOptimistically}
                       >
                         {index < activities.length - 1 ? (
@@ -989,7 +1013,7 @@ export function V0ItineraryShell({
                     <div className="pl-11">
                       <button type="button" disabled={!canAddActivity} onClick={() => setAddingActivity(true)} className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-amber-500/25 bg-amber-500/5 py-4 text-sm text-amber-200 transition-colors hover:border-amber-500/50 hover:bg-amber-500/10 disabled:cursor-not-allowed disabled:opacity-50">
                         <Plus className="h-4 w-4" />
-                        {canAddActivity ? "Add activity" : "Maximum 8 activities"}
+                        {canAddActivity ? "Add activity" : `Maximum ${maxActivitiesPerDay} activities`}
                       </button>
                     </div>
                   ) : null
@@ -1045,6 +1069,7 @@ export function V0ItineraryShell({
                 isLoading={isPoiDetailsLoading}
                 days={sortedDays}
                 dayStatsById={dayStatsById}
+                maxActivitiesPerDay={maxActivitiesPerDay}
                 activeDayId={activeDay?.id ?? ""}
                 readonly={readonly || demo}
                 isAdding={isAddingPoi}
@@ -1059,6 +1084,23 @@ export function V0ItineraryShell({
           </div>
         </aside>
       </div>
+      {activeAiModal ? (
+        <AiActionModal
+          itinerary={itinerary}
+          modal={activeAiModal}
+          activeDay={activeDay}
+          selectedActivity={activeAiModal.scope === "activity" ? sortedDays.flatMap((day) => day.activities).find((activity) => activity.id === activeAiModal.activityId) ?? null : null}
+          onClose={() => setActiveAiModal(null)}
+          onApplied={() => {
+            setActiveAiModal(null);
+            setSelectedActivityId(null);
+            setSelectedActivityDetails(null);
+            setSelectedPoi(null);
+            setSelectedPoiDetails(null);
+            router.refresh();
+          }}
+        />
+      ) : null}
     </div>
   );
 }
@@ -1158,7 +1200,6 @@ function SelectedActivityDetailsCard({
   deleteActivity: (formData: FormData, after: () => void) => Promise<void>;
   onClose: () => void;
 }) {
-  const isMeal = activity.activity_type === "meal";
   const providerDetails = getActivityProviderDetails(activity);
   const categories = Array.from(new Set([...(details?.types ?? []), ...providerDetails.types])).filter((type) => !["point_of_interest", "establishment"].includes(type)).slice(0, 3);
   const attribution = stripHtml(details?.photoAttributionHtml);
@@ -1226,13 +1267,9 @@ function SelectedActivityDetailsCard({
       {isLoading ? <div className="mb-3 h-2 w-32 animate-pulse rounded-full bg-primary/35" /> : null}
 
       <div className="mb-3 flex flex-wrap gap-1.5">
-        <span className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium", SLOT_STYLES[activity.time_slot])}>
-          {isMeal ? <UtensilsCrossed className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
-          {SLOT_LABELS[activity.time_slot]}
-        </span>
-        {activity.category ? <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs text-white/75">{activity.category}</span> : null}
+        {activity.category ? <span className={CATEGORY_CHIP_CLASS}>{activity.category}</span> : null}
         {categories.map((type) => (
-          <span key={type} className="rounded-full bg-white/10 px-2.5 py-1 text-xs text-white/75">
+          <span key={type} className={CATEGORY_CHIP_CLASS}>
             {formatPoiType(type)}
           </span>
         ))}
@@ -1329,6 +1366,7 @@ function PoiDetailsCard({
   isLoading,
   days,
   dayStatsById,
+  maxActivitiesPerDay,
   activeDayId,
   readonly,
   isAdding,
@@ -1341,6 +1379,7 @@ function PoiDetailsCard({
   isLoading: boolean;
   days: ItineraryDay[];
   dayStatsById: Map<string, { stops: number; totalMinutes: number }>;
+  maxActivitiesPerDay: number;
   activeDayId: string;
   readonly: boolean;
   isAdding: boolean;
@@ -1351,8 +1390,8 @@ function PoiDetailsCard({
   const [isDayMenuOpen, setIsDayMenuOpen] = useState(false);
   const activeDay = days.find((day) => day.id === activeDayId) ?? days[0];
   const activeDayStats = activeDay ? dayStatsById.get(activeDay.id) : null;
-  const activeDayIsFull = (activeDayStats?.stops ?? 0) >= 8;
-  const allDaysFull = days.every((day) => (dayStatsById.get(day.id)?.stops ?? 0) >= 8);
+  const activeDayIsFull = (activeDayStats?.stops ?? 0) >= maxActivitiesPerDay;
+  const allDaysFull = days.every((day) => (dayStatsById.get(day.id)?.stops ?? 0) >= maxActivitiesPerDay);
   const displayDetails = details ?? {
     ...poi,
     phone: null,
@@ -1413,7 +1452,7 @@ function PoiDetailsCard({
       {categories.length ? (
         <div className="mb-3 flex flex-wrap gap-1.5">
           {categories.map((type) => (
-            <span key={type} className="rounded-full bg-white/10 px-2.5 py-1 text-xs text-white/75">
+            <span key={type} className={CATEGORY_CHIP_CLASS}>
               {formatPoiType(type)}
             </span>
           ))}
@@ -1489,7 +1528,7 @@ function PoiDetailsCard({
                 <div className="absolute bottom-full right-0 z-30 mb-2 max-h-64 w-64 overflow-y-auto rounded-xl border border-white/10 bg-card p-1 text-foreground shadow-2xl">
                   {days.map((day) => {
                     const stats = dayStatsById.get(day.id) ?? getDayStats([], day.transfer_estimates);
-                    const isFull = stats.stops >= 8;
+                    const isFull = stats.stops >= maxActivitiesPerDay;
                     return (
                       <form key={day.id} action={addPoiToTrip}>
                         <input type="hidden" name="itineraryId" value={itineraryId} />
@@ -1546,6 +1585,7 @@ function SortableActivityBlock({
   isConfirmingDelete,
   onConfirmDelete,
   onCancelDelete,
+  onOpenAi,
   deleteActivity,
   children,
 }: {
@@ -1562,6 +1602,7 @@ function SortableActivityBlock({
   isConfirmingDelete: boolean;
   onConfirmDelete: () => void;
   onCancelDelete: () => void;
+  onOpenAi: () => void;
   deleteActivity: (formData: FormData, after: () => void) => Promise<void>;
   children: ReactNode;
 }) {
@@ -1587,6 +1628,7 @@ function SortableActivityBlock({
         isConfirmingDelete={isConfirmingDelete}
         onConfirmDelete={onConfirmDelete}
         onCancelDelete={onCancelDelete}
+        onOpenAi={onOpenAi}
         deleteActivity={deleteActivity}
       />
       {children}
@@ -1606,6 +1648,7 @@ function ActivityTimelineCard({
   isConfirmingDelete,
   onConfirmDelete,
   onCancelDelete,
+  onOpenAi,
   deleteActivity,
   dragHandleProps,
   refSetter,
@@ -1621,12 +1664,12 @@ function ActivityTimelineCard({
   isConfirmingDelete: boolean;
   onConfirmDelete: () => void;
   onCancelDelete: () => void;
+  onOpenAi: () => void;
   deleteActivity: (formData: FormData, after: () => void) => Promise<void>;
   dragHandleProps?: HTMLAttributes<HTMLSpanElement>;
   refSetter: (node: HTMLDivElement | null) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const isMeal = activity.activity_type === "meal";
   const providerDetails = getActivityProviderDetails(activity);
   const displayDetails = selectedDetails ?? null;
   const providerTypes = Array.from(new Set([...(displayDetails?.types ?? []), ...providerDetails.types])).filter((type) => !["point_of_interest", "establishment"].includes(type)).slice(0, 2);
@@ -1695,13 +1738,9 @@ function ActivityTimelineCard({
                   Drag
                 </span>
               ) : null}
-              <span className={cn("inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-medium", SLOT_STYLES[activity.time_slot])}>
-                {isMeal ? <UtensilsCrossed className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
-                {SLOT_LABELS[activity.time_slot]}
-              </span>
-              {activity.category ? <span className="rounded-full bg-secondary px-2.5 py-1 text-xs text-muted-foreground">{activity.category}</span> : null}
+              {activity.category ? <span className={CATEGORY_CHIP_CLASS}>{activity.category}</span> : null}
               {providerTypes.map((type) => (
-                <span key={type} className="rounded-full bg-secondary px-2.5 py-1 text-xs text-muted-foreground">{formatPoiType(type)}</span>
+                <span key={type} className={CATEGORY_CHIP_CLASS}>{formatPoiType(type)}</span>
               ))}
               {isSelected ? (
                 <span className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
@@ -1736,7 +1775,16 @@ function ActivityTimelineCard({
                         aria-label="Close activity actions"
                       />
                       <div className="absolute right-0 top-full z-50 mt-2 w-48 rounded-xl border border-border bg-card p-1 shadow-xl" onClick={(event) => event.stopPropagation()}>
-                        <button type="button" className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary">
+                        <button
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            setMenuOpen(false);
+                            onCancelDelete();
+                            onOpenAi();
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
+                        >
                           <Sparkles className="h-4 w-4" />
                           AI
                         </button>
@@ -1828,6 +1876,391 @@ function ActivityTimelineCard({
   );
 }
 
+function AiActionModal({
+  itinerary,
+  modal,
+  activeDay,
+  selectedActivity,
+  onClose,
+  onApplied,
+}: {
+  itinerary: ItineraryViewModel;
+  modal: ActiveAiModal;
+  activeDay: ItineraryDay | undefined;
+  selectedActivity: ItineraryActivity | null;
+  onClose: () => void;
+  onApplied: () => void;
+}) {
+  const [run, setRun] = useState<AiEditRunPreview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loadingAction, setLoadingAction] = useState<string | null>(null);
+  const [applying, setApplying] = useState(false);
+  const [selectionId, setSelectionId] = useState<string | undefined>();
+  const modalTitle =
+    modal.scope === "trip"
+      ? "AI trip tools"
+      : modal.scope === "title"
+        ? "AI title tools"
+        : modal.scope === "day"
+          ? "AI day tools"
+          : "AI stop tools";
+
+  async function closeModal() {
+    if (run?.id) {
+      try {
+        await cancelAiEditRun({ itineraryId: itinerary.id, runId: run.id });
+      } catch {
+        // Closing should not be blocked by preview cleanup.
+      }
+    }
+    onClose();
+  }
+
+  async function createPreview(action: string) {
+    setError(null);
+    setLoadingAction(action);
+
+    let response: AiEditActionResponse;
+    try {
+      if (action === "regenerate_trip") {
+        response = await regenerateTrip({ itineraryId: itinerary.id });
+      } else if (action === "regenerate_trip_current_days") {
+        response = await regenerateTrip({ itineraryId: itinerary.id, dayCountMode: "current" });
+      } else if (action === "generate_title_suggestions") {
+        response = await generateTripTitleSuggestions({ itineraryId: itinerary.id });
+      } else if (action === "regenerate_day") {
+        if (modal.scope !== "day") throw new Error("Select a day first.");
+        response = await regenerateDay({ itineraryId: itinerary.id, dayId: modal.dayId });
+      } else if (action === "relax_day" || action === "pack_day" || action === "reduce_walking") {
+        if (modal.scope !== "day") throw new Error("Select a day first.");
+        response = await adjustDayPace({
+          itineraryId: itinerary.id,
+          dayId: modal.dayId,
+          pace: action === "relax_day" ? "relaxed" : action === "pack_day" ? "packed" : "reduce_walking",
+        });
+      } else if (action === "replace_activity" || action === "nearby_activity_alternative") {
+        if (modal.scope !== "activity") throw new Error("Select a stop first.");
+        response = await proposeActivityReplacement({
+          itineraryId: itinerary.id,
+          activityId: modal.activityId,
+          mode: action === "nearby_activity_alternative" ? "nearby" : "replacement",
+        });
+      } else if (action === "shorten_activity" || action === "make_activity_immersive") {
+        if (modal.scope !== "activity") throw new Error("Select a stop first.");
+        response = await adjustActivityDetails({
+          itineraryId: itinerary.id,
+          activityId: modal.activityId,
+          mode: action === "shorten_activity" ? "shorter" : "immersive",
+        });
+      } else {
+        throw new Error("Unsupported AI action.");
+      }
+
+      if (!response.ok || !response.run) {
+        throw new Error(response.error ?? "The AI preview could not be generated.");
+      }
+
+      setRun(response.run);
+      if (response.run.payload.kind === "title_suggestions") {
+        setSelectionId(response.run.payload.suggestions[0]?.id);
+      } else if (response.run.payload.kind === "activity_replacement") {
+        setSelectionId(response.run.payload.candidates[0]?.id);
+      } else {
+        setSelectionId(undefined);
+      }
+    } catch (previewError) {
+      setError(previewError instanceof Error ? previewError.message : "The AI preview could not be generated.");
+    } finally {
+      setLoadingAction(null);
+    }
+  }
+
+  async function applyPreview() {
+    if (!run) return;
+    setApplying(true);
+    setError(null);
+
+    try {
+      const response = await applyAiEditRun({ itineraryId: itinerary.id, runId: run.id, selectionId });
+      if (!response.ok) {
+        throw new Error(response.error ?? "The AI preview could not be applied.");
+      }
+      onApplied();
+    } catch (applyError) {
+      setError(applyError instanceof Error ? applyError.message : "The AI preview could not be applied.");
+    } finally {
+      setApplying(false);
+    }
+  }
+
+  const originalDayCount = getOriginalDayCount(itinerary);
+  const currentDayCount = itinerary.days.length || originalDayCount;
+  const tripActions =
+    originalDayCount === currentDayCount
+      ? [{ id: "regenerate_trip", title: "Regenerate full trip", description: "Create a full replacement preview while preserving destination, dates, ownership, and sharing state." }]
+      : [
+          { id: "regenerate_trip", title: `Regenerate with original ${originalDayCount} days`, description: "Use the trip date range to decide the replacement length." },
+          { id: "regenerate_trip_current_days", title: `Regenerate with current ${currentDayCount} days`, description: "Use the number of days currently shown in the day scroll bar." },
+        ];
+  const actions =
+    modal.scope === "trip"
+      ? tripActions
+      : modal.scope === "title"
+        ? [{ id: "generate_title_suggestions", title: "Generate new trip title", description: "Suggest alternative titles from the destination, dates, days, and stops." }]
+        : modal.scope === "day"
+          ? [
+              { id: "regenerate_day", title: "Regenerate day", description: "Create a replacement preview for only the selected day." },
+              { id: "relax_day", title: "Make day more relaxed", description: "Reduce intensity while keeping the day coherent." },
+              { id: "pack_day", title: "Make day more packed", description: "Add or replace stops up to the daily limit." },
+              { id: "reduce_walking", title: "Reduce walking", description: "Prefer closer alternatives or better ordering when route data allows." },
+            ]
+          : [
+              { id: "replace_activity", title: "Propose replacement activity", description: "Suggest Google Place-backed candidates for this stop." },
+              { id: "shorten_activity", title: "Make this stop shorter", description: "Adjust duration and guidance without changing the mapped place." },
+              { id: "make_activity_immersive", title: "Make this stop more immersive", description: "Improve visit guidance without changing the mapped place." },
+              { id: "nearby_activity_alternative", title: "Find nearby alternative", description: "Suggest alternatives near this stop when coordinates allow." },
+            ];
+
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[120] bg-background/45 p-0 text-foreground backdrop-blur-xs md:grid md:place-items-center md:p-6" role="dialog" aria-modal="true" aria-label={modalTitle}>
+      <button type="button" className="absolute inset-0 cursor-default" onClick={closeModal} aria-label="Close AI tools" />
+      <div className="fixed inset-x-0 bottom-0 z-10 max-h-[88dvh] overflow-y-auto rounded-t-3xl border border-border bg-card p-4 shadow-2xl md:relative md:inset-auto md:w-full md:max-w-2xl md:rounded-2xl md:p-5">
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+              <Sparkles className="h-3.5 w-3.5" />
+              AI preview
+            </div>
+            <h2 className="mt-3 text-xl font-semibold tracking-tight">{modalTitle}</h2>
+            <p className="mt-1 text-sm leading-6 text-muted-foreground">
+              {modal.scope === "day" && activeDay ? `Day ${activeDay.day_number}: ${activeDay.title ?? "Untitled day"}` : null}
+              {modal.scope === "activity" && selectedActivity ? selectedActivity.title : null}
+              {modal.scope === "trip" ? "Preview large changes before applying them." : null}
+              {modal.scope === "title" ? "Choose one title suggestion before applying it." : null}
+            </p>
+          </div>
+          <Button type="button" variant="ghost" size="icon-sm" onClick={closeModal} aria-label="Close">
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+
+        <div className="grid gap-2">
+          {actions.map((action) => (
+            <button
+              key={action.id}
+              type="button"
+              disabled={Boolean(loadingAction) || applying}
+              onClick={() => createPreview(action.id)}
+              className="flex min-h-16 w-full items-start gap-3 rounded-xl border border-border bg-background/70 px-4 py-3 text-left transition-colors hover:border-primary/40 hover:bg-primary/5 disabled:cursor-wait disabled:opacity-60"
+            >
+              <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-foreground">{loadingAction === action.id ? "Generating preview..." : action.title}</span>
+                <span className="mt-1 block text-xs leading-5 text-muted-foreground">{action.description}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {error ? <p className="mt-4 rounded-xl border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p> : null}
+
+        {run ? (
+          <div className="mt-5 rounded-2xl border border-border bg-background/70 p-4">
+            <AiPreviewContent run={run} selectionId={selectionId} onSelectionChange={setSelectionId} />
+            <div className="mt-4 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button type="button" variant="outline" onClick={closeModal} disabled={applying}>
+                Cancel
+              </Button>
+              <Button type="button" onClick={applyPreview} disabled={applying || (run.payload.kind === "activity_replacement" && !selectionId) || (run.payload.kind === "title_suggestions" && !selectionId)}>
+                {applying ? "Applying..." : "Apply preview"}
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function AiPreviewContent({
+  run,
+  selectionId,
+  onSelectionChange,
+}: {
+  run: AiEditRunPreview;
+  selectionId: string | undefined;
+  onSelectionChange: (id: string) => void;
+}) {
+  const payload = run.payload;
+
+  if (payload.kind === "title_suggestions") {
+    return (
+      <div>
+        <p className="text-sm font-semibold">Choose a title</p>
+        <div className="mt-3 grid gap-2">
+          {payload.suggestions.map((suggestion) => (
+            <button
+              key={suggestion.id}
+              type="button"
+              onClick={() => onSelectionChange(suggestion.id)}
+              className={cn(
+                "rounded-xl border px-3 py-3 text-left transition-colors",
+                selectionId === suggestion.id ? "border-primary bg-primary/10 text-foreground" : "border-border bg-card hover:border-primary/40",
+              )}
+            >
+              <span className="block text-sm font-semibold">{suggestion.title}</span>
+              {suggestion.rationale ? <span className="mt-1 block text-xs leading-5 text-muted-foreground">{suggestion.rationale}</span> : null}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (payload.kind === "trip_replacement") {
+    return (
+      <div>
+        <p className="text-sm font-semibold">Full trip replacement preview</p>
+        <p className="mt-1 text-xs leading-5 text-amber-200">{payload.warning}</p>
+        <p className="mt-3 text-sm font-medium">{payload.title}</p>
+        <div className="mt-3 max-h-80 space-y-3 overflow-y-auto pr-1">
+          {payload.days.map((day) => (
+            <AiDayPreview key={`${day.dayNumber}-${day.title}`} day={day} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (payload.kind === "day_replacement") {
+    return (
+      <div>
+        <p className="text-sm font-semibold">Selected day replacement preview</p>
+        {payload.warning ? <p className="mt-1 text-xs leading-5 text-amber-200">{payload.warning}</p> : null}
+        {payload.rationale ? <p className="mt-2 text-xs leading-5 text-muted-foreground">{payload.rationale}</p> : null}
+        <div className="mt-3">
+          <AiDayPreview day={payload.day} />
+        </div>
+      </div>
+    );
+  }
+
+  if (payload.kind === "activity_replacement") {
+    return (
+      <div>
+        <p className="text-sm font-semibold">Choose a replacement stop</p>
+        {payload.warning ? <p className="mt-1 text-xs leading-5 text-amber-200">{payload.warning}</p> : null}
+        <div className="mt-3 grid gap-2">
+          {payload.candidates.map((candidate) => (
+            <button
+              key={candidate.id}
+              type="button"
+              onClick={() => onSelectionChange(candidate.id)}
+              className={cn(
+                "rounded-xl border px-3 py-3 text-left transition-colors",
+                selectionId === candidate.id ? "border-primary bg-primary/10" : "border-border bg-card hover:border-primary/40",
+              )}
+            >
+              <AiActivityPreview activity={candidate} />
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <p className="text-sm font-semibold">Detail adjustment preview</p>
+      {payload.rationale ? <p className="mt-1 text-xs leading-5 text-muted-foreground">{payload.rationale}</p> : null}
+      <div className="mt-3 grid gap-2 text-sm">
+        {payload.patch.description ? <PreviewField label="Description" value={payload.patch.description} /> : null}
+        {"notes" in payload.patch && payload.patch.notes ? <PreviewField label="Notes" value={payload.patch.notes} /> : null}
+        {"category" in payload.patch && payload.patch.category ? <PreviewField label="Category" value={payload.patch.category} /> : null}
+        {"estimatedDurationMinutes" in payload.patch && payload.patch.estimatedDurationMinutes ? <PreviewField label="Duration" value={`${payload.patch.estimatedDurationMinutes} min`} /> : null}
+        <p className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">Mapped place, coordinates, and Google Place ID stay unchanged.</p>
+      </div>
+    </div>
+  );
+}
+
+function AiDayPreview({ day }: { day: { dayNumber: number; title: string; summary: string; activities: ResolvedAiActivity[] } }) {
+  return (
+    <div className="rounded-xl border border-border bg-card p-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-medium uppercase tracking-wide text-primary">Day {day.dayNumber}</p>
+          <p className="mt-1 text-sm font-semibold">{day.title}</p>
+        </div>
+        <span className="rounded-full border border-border bg-secondary px-2.5 py-1 text-xs text-muted-foreground">{day.activities.length} stops</span>
+      </div>
+      <p className="mt-2 text-xs leading-5 text-muted-foreground">{day.summary}</p>
+      <div className="mt-3 grid gap-2">
+        {day.activities.map((activity, index) => (
+          <div key={`${activity.id}-${index}`} className="rounded-lg border border-border bg-background/60 px-3 py-2">
+            <AiActivityPreview activity={activity} index={index} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function AiActivityPreview({ activity, index }: { activity: ResolvedAiActivity; index?: number }) {
+  const statusLabel =
+    activity.placeStatus === "resolved"
+      ? "Google Place resolved"
+      : activity.placeStatus === "needs_place_selection"
+        ? "Needs place selection"
+        : "Unmapped text stop";
+
+  return (
+    <div className="min-w-0">
+      <div className="flex min-w-0 items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold">
+            {typeof index === "number" ? `${index + 1}. ` : null}
+            {activity.title}
+          </p>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">{activity.description}</p>
+        </div>
+        <span className={cn("shrink-0 rounded-full border px-2 py-1 text-[10px] font-medium", activity.placeStatus === "resolved" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200" : "border-amber-500/30 bg-amber-500/10 text-amber-200")}>{statusLabel}</span>
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">
+        <span className={CATEGORY_CHIP_CLASS}>{activity.category}</span>
+        {activity.estimatedDurationMinutes ? <span className="rounded-full bg-secondary px-2 py-1">{activity.estimatedDurationMinutes} min</span> : null}
+      </div>
+      <p className="mt-2 text-xs text-muted-foreground">{activity.place.address || activity.place.name}</p>
+      {activity.placeResolutionMessage ? <p className="mt-1 text-xs text-amber-200">{activity.placeResolutionMessage}</p> : null}
+      {activity.rationale ? <p className="mt-2 text-xs leading-5 text-muted-foreground">{activity.rationale}</p> : null}
+    </div>
+  );
+}
+
+function PreviewField({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-lg border border-border bg-card px-3 py-2">
+      <p className="text-xs font-medium uppercase tracking-wide text-primary">{label}</p>
+      <p className="mt-1 text-sm leading-6 text-muted-foreground">{value}</p>
+    </div>
+  );
+}
+
+function getOriginalDayCount(itinerary: ItineraryViewModel) {
+  if (!itinerary.start_date || !itinerary.end_date) {
+    return 1;
+  }
+
+  const start = new Date(`${itinerary.start_date}T00:00:00.000Z`);
+  const end = new Date(`${itinerary.end_date}T00:00:00.000Z`);
+  const diff = end.getTime() - start.getTime();
+  const days = Math.floor(diff / 86_400_000) + 1;
+  return Math.min(Math.max(days, 1), 21);
+}
+
 function BottomSheet({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   if (typeof document === "undefined") return null;
 
@@ -1849,65 +2282,217 @@ function BottomSheet({ title, children, onClose }: { title: string; children: Re
   );
 }
 
-function SharePanel({ itinerary, readonly, linkCopied, onCopy }: { itinerary: ItineraryViewModel; readonly: boolean; linkCopied: boolean; onCopy: (url?: string) => void }) {
-  const canUsePublicLink = readonly || itinerary.is_public;
-  const publicHref = `/itineraries/${itinerary.id}`;
+export function CollaborationModal({ itineraryId, onClose }: { itineraryId: string; onClose: () => void }) {
+  if (typeof document === "undefined") return null;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[120] bg-background/45 p-4 backdrop-blur-xs md:grid md:place-items-center" role="dialog" aria-modal="true" aria-label="Collaborate on this trip">
+      <button type="button" className="absolute inset-0 cursor-default" onClick={onClose} aria-label="Close collaboration modal" />
+      <div className="relative z-10 mx-auto flex max-h-[88dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl md:max-h-[82dvh]">
+        <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
+          <div className="min-w-0">
+            <div className="inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+              <Users className="h-3.5 w-3.5" />
+              Private collaboration
+            </div>
+            <h2 className="mt-3 text-2xl font-semibold tracking-tight">Collaborate on this trip</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Search existing Travelplanio users, invite editors, and manage who can work on this itinerary.</p>
+          </div>
+          <Button type="button" variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close">
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+        <div className="overflow-y-auto p-5">
+          <CollaborationPanel itineraryId={itineraryId} />
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function CollaborationPanel({ itineraryId }: { itineraryId: string }) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<CollaborationUserResult[]>([]);
+  const [collaborators, setCollaborators] = useState<ItineraryCollaboratorView[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [loadingCollaborators, setLoadingCollaborators] = useState(true);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadCollaborators = useCallback(async () => {
+    setLoadingCollaborators(true);
+    try {
+      const response = await listItineraryCollaborators(itineraryId);
+      if (response.ok) {
+        setCollaborators(response.data);
+      } else {
+        setError(response.error);
+      }
+    } finally {
+      setLoadingCollaborators(false);
+    }
+  }, [itineraryId]);
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      loadCollaborators();
+    });
+
+    return () => window.clearTimeout(timeoutId);
+  }, [loadCollaborators]);
+
+  async function searchUsers() {
+    const trimmed = query.trim();
+    setMessage(null);
+    setError(null);
+
+    if (trimmed.length < 2) {
+      setResults([]);
+      setError("Enter at least 2 characters.");
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const response = await searchUsersForCollaboration({ itineraryId, query: trimmed });
+      if (!response.ok) {
+        throw new Error(response.error);
+      }
+      setResults(response.data);
+      if (!response.data.length) {
+        setMessage("No Travelplanio user found with that email or username.");
+      }
+    } catch (searchError) {
+      setError(searchError instanceof Error ? searchError.message : "User search failed.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function invite(userId: string) {
+    setMessage(null);
+    setError(null);
+    const response = await addItineraryCollaborator({ itineraryId, userId });
+    if (!response.ok) {
+      setError(response.error);
+      return;
+    }
+
+    setMessage(response.message ?? "Collaborator invited.");
+    setResults((current) => current.filter((user) => user.userId !== userId));
+    await loadCollaborators();
+  }
+
+  async function remove(userId: string) {
+    setMessage(null);
+    setError(null);
+    const response = await removeItineraryCollaborator({ itineraryId, userId });
+    if (!response.ok) {
+      setError(response.error);
+      return;
+    }
+
+    setMessage(response.message ?? "Collaborator removed.");
+    await loadCollaborators();
+  }
 
   return (
-    <>
-      <div className="px-3 py-2">
-        <p className="text-sm font-medium">Share this trip</p>
-        <p className="mt-1 text-xs text-muted-foreground">{itinerary.is_public ? "Anyone with the link can view" : readonly ? "Shared read-only view" : "Only you can view this trip"}</p>
-      </div>
-      <div className="h-px bg-border" />
-      {!readonly ? (
-        <form action={updateShareAction} className="px-3 py-2">
-          <input type="hidden" name="itineraryId" value={itinerary.id} />
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              type="submit"
-              size="sm"
-              variant="outline"
-              name="visibility"
-              value="private"
-              aria-pressed={!itinerary.is_public}
-              className={cn(!itinerary.is_public ? "border-primary/50 bg-primary/15 text-foreground ring-1 ring-primary/30" : "text-muted-foreground hover:text-foreground")}
-            >
-              <Lock className="h-4 w-4" />
-              Private
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              variant="outline"
-              name="visibility"
-              value="public"
-              aria-pressed={itinerary.is_public}
-              className={cn(itinerary.is_public ? "border-primary/50 bg-primary/15 text-foreground ring-1 ring-primary/30" : "text-muted-foreground hover:text-foreground")}
-            >
-              <Share2 className="h-4 w-4" />
-              Public
-            </Button>
+    <div className="grid gap-6">
+      <div className="rounded-xl border border-border bg-background/70 p-4">
+        <label htmlFor="collaboration-search" className="text-sm font-medium text-foreground">
+          Search by email or username
+        </label>
+        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+          <input
+            id="collaboration-search"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                searchUsers();
+              }
+            }}
+            placeholder="Search by email or username"
+            className="h-11 min-w-0 flex-1 rounded-lg border border-border bg-card px-3 text-sm outline-none transition-colors focus:border-primary"
+          />
+          <Button type="button" onClick={searchUsers} disabled={loading} className="h-11">
+            {loading ? "Searching..." : "Search"}
+          </Button>
+        </div>
+
+        {error ? <p className="mt-3 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p> : null}
+        {message ? <p className="mt-3 rounded-md border border-sky-500/25 bg-sky-500/10 px-3 py-2 text-sm text-sky-300">{message}</p> : null}
+
+        {results.length ? (
+          <div className="mt-4 grid gap-2">
+            {results.map((user) => (
+              <div key={user.userId} className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3">
+                <UserIdentity user={user} />
+                <Button type="button" size="sm" onClick={() => invite(user.userId)}>
+                  <UserPlus className="h-4 w-4" />
+                  Invite
+                </Button>
+              </div>
+            ))}
           </div>
-        </form>
-      ) : null}
-      {canUsePublicLink ? (
-        <>
-          <button
-            type="button"
-            onClick={() => onCopy(`${window.location.origin}${publicHref}`)}
-            className="flex w-full items-center rounded-md px-3 py-2 text-sm transition-colors hover:bg-secondary"
-          >
-            {linkCopied ? <Check className="mr-2 h-4 w-4 text-emerald-500" /> : <Copy className="mr-2 h-4 w-4" />}
-            {linkCopied ? "Link copied" : "Copy link"}
-          </button>
-          <Link href={`/itineraries/${itinerary.id}`} target="_blank" rel="noreferrer" className="flex items-center rounded-md px-3 py-2 text-sm transition-colors hover:bg-secondary">
-            <ExternalLink className="mr-2 h-4 w-4" />
-            Public page
-          </Link>
-        </>
-      ) : null}
-    </>
+        ) : null}
+      </div>
+
+      <div className="rounded-xl border border-border bg-background/70 p-4">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-semibold text-foreground">Collaborators</h3>
+            <p className="text-xs text-muted-foreground">Editors can view and edit itinerary content.</p>
+          </div>
+          <span className="rounded-full border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground">
+            {loadingCollaborators ? "Loading..." : `${collaborators.length} editor${collaborators.length === 1 ? "" : "s"}`}
+          </span>
+        </div>
+        {loadingCollaborators ? (
+          <CollaboratorSkeleton />
+        ) : collaborators.length ? (
+          <div className="grid gap-2">
+            {collaborators.map((collaborator) => (
+              <div key={collaborator.userId} className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3">
+                <UserIdentity user={collaborator} secondary="Editor" />
+                <Button type="button" size="sm" variant="outline" onClick={() => remove(collaborator.userId)}>
+                  Remove
+                </Button>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="rounded-xl border border-dashed border-border bg-card px-3 py-6 text-center text-sm text-muted-foreground">No collaborators yet.</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CollaboratorSkeleton() {
+  return (
+    <div className="grid gap-2" aria-label="Loading collaborators">
+      {[0, 1].map((item) => (
+        <div key={item} className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card p-3">
+          <div className="min-w-0 flex-1">
+            <div className="h-4 w-36 animate-pulse rounded-full bg-secondary" />
+            <div className="mt-2 h-3 w-52 animate-pulse rounded-full bg-secondary/70" />
+          </div>
+          <div className="h-8 w-20 animate-pulse rounded-md bg-secondary" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function UserIdentity({ user, secondary }: { user: CollaborationUserResult; secondary?: string }) {
+  return (
+    <div className="min-w-0">
+      <p className="truncate text-sm font-medium text-foreground">{user.displayName || user.username}</p>
+      <p className="truncate text-xs text-muted-foreground">{secondary ? `${secondary} - @${user.username}` : user.email ? `@${user.username} - ${user.email}` : `@${user.username}`}</p>
+    </div>
   );
 }
 

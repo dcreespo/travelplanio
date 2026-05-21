@@ -9,7 +9,7 @@ import { DestinationAutocomplete, type SelectedDestination } from "@/components/
 import { openAuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
 
-export function GuestCreateShell() {
+export function GuestCreateShell({ maxDaysPerTrip = 3 }: { maxDaysPerTrip?: number }) {
   const [destination, setDestination] = useState("");
   const [selectedDestination, setSelectedDestination] = useState<SelectedDestination | null>(null);
   const [startDate, setStartDate] = useState("");
@@ -19,15 +19,15 @@ export function GuestCreateShell() {
   function getDayCount() {
     if (!startDate || !endDate) return 1;
     const diff = Math.ceil((new Date(endDate).getTime() - new Date(startDate).getTime()) / 86_400_000);
-    return Math.max(1, Math.min(diff + 1, 7));
+    return Math.max(1, Math.min(diff + 1, maxDaysPerTrip));
   }
 
   function handleEndDateChange(value: string) {
     if (startDate) {
       const diff = Math.ceil((new Date(value).getTime() - new Date(startDate).getTime()) / 86_400_000);
-      if (diff + 1 > 7) {
+      if (diff + 1 > maxDaysPerTrip) {
         const capped = new Date(startDate);
-        capped.setDate(capped.getDate() + 6);
+        capped.setDate(capped.getDate() + maxDaysPerTrip - 1);
         setEndDate(capped.toISOString().split("T")[0]);
         return;
       }
@@ -58,7 +58,7 @@ export function GuestCreateShell() {
   const maxEndDate = startDate
     ? (() => {
         const capped = new Date(startDate);
-        capped.setDate(capped.getDate() + 6);
+        capped.setDate(capped.getDate() + maxDaysPerTrip - 1);
         return capped.toISOString().split("T")[0];
       })()
     : undefined;
@@ -133,11 +133,11 @@ export function GuestCreateShell() {
               {startDate && endDate ? (
                 <>
                   Your trip will be <span className="font-semibold text-primary">{dayCount} day{dayCount > 1 ? "s" : ""}</span>
-                  {dayCount === 7 ? <span className="text-muted-foreground"> (maximum)</span> : null}
+                  {dayCount === maxDaysPerTrip ? <span className="text-muted-foreground"> (maximum)</span> : null}
                 </>
               ) : (
                 <>
-                  No dates set - a <span className="font-semibold text-primary">1-day</span> itinerary will be generated. Max is <span className="font-semibold text-primary">7 days</span>.
+                  No dates set - a <span className="font-semibold text-primary">1-day</span> itinerary will be generated. Max is <span className="font-semibold text-primary">{maxDaysPerTrip} days</span>.
                 </>
               )}
             </p>

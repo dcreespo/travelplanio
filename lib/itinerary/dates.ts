@@ -1,6 +1,6 @@
-const maxMvpDays = 10;
+export const DEFAULT_MAX_ITINERARY_DAYS = 7;
 
-export function getItineraryDayCount(startDate?: string, endDate?: string) {
+export function getRequestedItineraryDayCount(startDate?: string, endDate?: string) {
   if (!startDate || !endDate) {
     return 1;
   }
@@ -10,7 +10,11 @@ export function getItineraryDayCount(startDate?: string, endDate?: string) {
   const diff = end.getTime() - start.getTime();
   const days = Math.floor(diff / 86_400_000) + 1;
 
-  return Math.min(Math.max(days, 1), maxMvpDays);
+  return Math.max(days, 1);
+}
+
+export function getItineraryDayCount(startDate?: string, endDate?: string, maxDays = DEFAULT_MAX_ITINERARY_DAYS) {
+  return Math.min(getRequestedItineraryDayCount(startDate, endDate), maxDays);
 }
 
 export function addDays(date: string, days: number) {

@@ -2,11 +2,12 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import type { Route } from "next";
 import { Check, Minus, Sparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
-const pricingCtaHref = "/new" as const;
+const pricingCtaHref = "/new" as Route;
 
 type PricingFeature = {
   text: string;
@@ -22,7 +23,7 @@ type PricingPlan = {
   features: PricingFeature[];
   cta: string;
   emphasis: "standard" | "primary" | "premium";
-  href: typeof pricingCtaHref;
+  href: Route;
 };
 
 const plans: PricingPlan[] = [
@@ -33,11 +34,11 @@ const plans: PricingPlan[] = [
     secondaryPrice: "Free forever",
     description: "Try Travelplanio with one AI-generated trip.",
     features: [
-      { text: "Up to 2 basic trips" },
+      { text: "Up to 5 basic trips" },
       { text: "Up to 3 days/trip" },
       { text: "Generate 1 AI trip/month" },
       { text: "3 smart AI edits/month" },
-      { text: "Read-only sharing" },
+      { text: "Private trip workspace" },
       { text: "No collaborative editing", unavailable: true },
       { text: "No full trip recreation", unavailable: true },
     ],
@@ -53,16 +54,16 @@ const plans: PricingPlan[] = [
     description: "Unlock premium tools for one specific trip.",
     features: [
       { text: "Unlock 1 premium trip" },
-      { text: "Up to 14 days" },
+      { text: "Up to 21 days" },
       { text: "Generate 1 AI trip" },
       { text: "30 smart AI edits" },
-      { text: "Read-only sharing" },
+      { text: "Private collaboration" },
       { text: "Collaborative editing" },
       { text: "1 full trip recreation" },
     ],
     cta: "Unlock one trip",
     emphasis: "primary",
-    href: pricingCtaHref,
+    href: "/new?intent=trip-pass" as Route,
   },
   {
     name: "Pro",
@@ -75,13 +76,13 @@ const plans: PricingPlan[] = [
       { text: "Up to 21 days/trip" },
       { text: "Generate 10 AI trips/month" },
       { text: "100 smart AI edits/month" },
-      { text: "Read-only sharing" },
+      { text: "Private collaboration" },
       { text: "Collaborative editing" },
       { text: "5 full trip recreations/month" },
     ],
     cta: "Go Pro",
     emphasis: "premium",
-    href: pricingCtaHref,
+    href: "/app/settings?section=subscription" as Route,
   },
 ];
 

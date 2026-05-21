@@ -22,7 +22,8 @@ Travelplanio should now follow the v0 redesign as the primary UI direction: visu
 - Authenticated app navigation shows the user avatar menu without a global settings gear.
 - The avatar menu is the single account menu and includes user identity, Dashboard, Account settings, Subscription, Help Center, and Sign out.
 - Account settings is a real authenticated page at `/app/settings`; profile editing is the Profile section inside that page.
-- Trip-specific actions such as favorite, share, edit, and delete stay near itinerary headers instead of moving into the avatar menu.
+- Trip-specific actions such as favorite, collaborate, edit, and delete stay near itinerary headers instead of moving into the avatar menu.
+- Trip-specific collaboration controls stay near itinerary headers and are visible only to owners.
 - Mobile navigation should keep the v0 layout language while preserving access to dashboard, create trip, profile, and sign out.
 
 ## Layout
@@ -57,6 +58,7 @@ Travelplanio should now follow the v0 redesign as the primary UI direction: visu
 - Use shared place image helpers for Google Places photos and a shared default travel image component or constant for fallback trip and activity image slots.
 - Keep placeholder controls for duplicate trip, subscription, and notifications as mock UI until their behavior is implemented. Do not show an authenticated Explore tab until that area has a real product purpose.
 - Dashboard favorite and delete controls are real persisted actions.
+- Dashboard shared trips are visually labeled and hide owner-only destructive actions.
 - Placeholder controls must not write to Supabase or call mutating server actions.
 
 ## Page Patterns
@@ -66,7 +68,7 @@ Travelplanio should now follow the v0 redesign as the primary UI direction: visu
   - Signed-out planning calls to action link to `/new` so visitors can enter destination and dates before authenticating.
   - Login opens a simple auth modal without leaving the landing page.
   - Signed-in users see a Dashboard button and avatar account menu instead of login and get started.
-  - Pricing shows three intended plans: Free ($0), Trip Pass ($6.99 one-time per trip), and Pro ($39.99/year with a $4.99/month option). Trip Pass is the primary highlighted offer, and paid CTAs are non-mutating until checkout exists.
+  - Pricing shows three plans: Free ($0), Trip Pass ($4.99 one-time per trip), and Pro ($39.99/year with a $4.99/month option). Trip Pass is the primary highlighted offer. Paid CTAs start Stripe-hosted Checkout from server-side actions, and account billing management opens the Stripe-hosted Customer Portal.
 - Auth pages:
   - Keep real Supabase auth flows.
   - Use a simple modal for public login and signup.
@@ -76,8 +78,10 @@ Travelplanio should now follow the v0 redesign as the primary UI direction: visu
   - Use real saved itinerary data.
   - Keep trip cards and the create-new-trip card compact and equal in height.
   - Show a Google Places photo as the trip hero when an activity photo is available, falling back to the local default travel image.
-  - Persist favorite state from the trip card with immediate optimistic feedback.
-  - Delete removes the owned itinerary after confirmation and optimistically removes the card while persistence completes.
+- Persist favorite state from the trip card with immediate optimistic feedback.
+- Delete removes the owned itinerary after confirmation and optimistically removes the card while persistence completes.
+- Trips shared with the signed-in user appear in the same dashboard grid with a subtle `Shared with you` badge.
+- Shared collaborator trips do not expose owner-only dashboard delete or favorite controls unless a per-user favorite model is added later.
   - Keep v0 mock interactions for duplicate and unsupported overflow actions until persistence is added.
   - Do not show the old Explore tab in the authenticated dashboard shell.
 - New itinerary:
@@ -92,7 +96,9 @@ Travelplanio should now follow the v0 redesign as the primary UI direction: visu
   - Keep existing AI generation and save flow.
 - Itinerary workspace:
   - Use a planning-first, full-width two-panel desktop layout with itinerary content on the left and the supporting map on the right.
-  - Keep existing sharing and read-only public behavior.
+- Keep existing sharing and read-only public behavior.
+- The primary trip header sharing surface is a private collaboration modal centered on the screen with a blurred backdrop.
+- The collaboration modal focuses on searching existing users, inviting editors, and managing collaborator roles; it does not mix public/private link controls into the main collaboration flow.
   - Keep the trip header compact with trip-level Days, Stops, and Approx total time stats.
   - Approx total time is derived from activity durations plus the same coordinate-based walking estimates shown between stop cards.
   - Use informative day tabs with a clear active cyan state and secondary metadata such as weekday, flexible dates, stop count, or empty state.
@@ -104,7 +110,9 @@ Travelplanio should now follow the v0 redesign as the primary UI direction: visu
   - Sync selected activity cards and map pins in both directions.
   - Provide view mode by default and an owner-only edit mode with persisted trip, day, activity, add, delete, and reorder controls.
   - Keep edit mode visually obvious with a top-level amber editing banner above both the itinerary panel and map without covering either surface, and reflect add, delete, reorder, title, day, and activity edits optimistically while persistence completes.
-  - Hide owner edit controls from public read-only pages.
+- Hide owner edit controls from public read-only pages.
+- Hide owner-only delete, public sharing, and collaborator management controls from collaborator and public read-only pages.
+- Show editor controls to collaborators only where the server permits collaborator edits.
   - Persist owner favorite and delete trip actions from the header controls.
   - Use the current Travelplanio map implementation with MapLibre, MapTiler, ordered pins, route line, popups, and the existing fallback provider behavior.
   - Use Google Places photos for mapped activity image slots when available, and use default travel imagery when no provider photo exists.

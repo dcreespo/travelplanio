@@ -15,6 +15,11 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Use Vercel AI SDK with Vercel AI Gateway for AI calls.
 - Use Gemini 3.1 Flash Lite as the configured Gateway model.
 - Use server-side route handlers or server actions for AI generation and database writes.
+- Use shared server-side itinerary access helpers for owner and editor collaborator access checks.
+- Use server actions for AI editing previews and apply operations; prompts, AI credentials, and Google Places validation remain server-side.
+- Use Stripe-hosted Checkout Sessions for Trip Pass and Pro purchases.
+- Use Stripe-hosted Customer Portal for payment methods, invoices, cancellation, and subscription management.
+- Use webhook-backed local billing state for entitlements.
 - Use Google Places from server-side code for destination autocomplete, selected-place validation, manual activity place validation, place search, and enrichment.
 - Use Google Routes from server-side code for cached transfer-time estimates between consecutive itinerary stops.
 - Use Google Maps JavaScript API client-side for interactive itinerary map rendering.
@@ -27,27 +32,44 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Google Places API keys are restricted and used server-side for privileged requests where possible.
 - Google Maps JavaScript API uses a browser-safe, referrer-restricted public key such as `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY`.
 - AI output is validated with Zod before saving.
+- AI edit output is validated with Zod before being stored as a preview or applied to itinerary tables.
 - Authenticated routes require a valid Supabase session.
 - Mutating actions verify ownership through Supabase and RLS.
+- Content mutating actions verify owner or editor collaborator access through Supabase and RLS.
+- Premium actions verify plan entitlement and usage limits server-side.
+- Stripe secret keys and webhook secrets are never exposed to client code.
+- Owner-only actions such as trip deletion, collaborator management, and billing/entitlement management require itinerary ownership.
 
 ## Main Routes and Pages
 
 - `/`: SEO landing page with v0 conversion copy and sign-up calls to action.
 - `/new`: public itinerary creation form for signed-out visitors; signed-in users redirect to `/app/new`.
-- `/demo/rome`: public static read-only example itinerary using the real itinerary workspace, static demo data, and optimized local WebP images in `public/demo/rome/`, with no authentication or Supabase writes required.
+- `/demo/rome`: public static example itinerary using the real itinerary workspace, static demo data, and optimized local WebP images in `public/demo/rome/`, with no authentication or Supabase writes required.
 - `/login`: plain fallback login dialog for protected redirects and direct visits.
 - `/signup`: plain fallback sign-up dialog with username and display name collection for protected redirects and direct visits.
 - `/app`: authenticated dashboard with saved itineraries and new generation entry point. It does not expose an Explore tab until public trip exploration has a real implementation.
+- `/app`: authenticated dashboard includes owned trips and private trips shared with the user as editor collaborator, with shared trips visually labeled.
 - `/app/settings`: authenticated account settings page with Profile, Security, Subscription, Notifications, and Help sections. The Profile section preserves username and display-name editing.
 - `/app/new`: itinerary generation form.
 - `/app/itineraries/[id]`: editable owner itinerary view using the v0 trip layout and existing map implementation.
 - `/api/places/autocomplete`: server-side Google Places autocomplete proxy for destination suggestions.
 - `/api/places/pois`: server-side Google Places nearby/text/details proxy for itinerary map POI discovery and selected POI detail cards.
 - `/api/places/photo`: server-side Google Places photo redirect helper for transient POI detail photos.
-- `/itineraries/[id]`: public read-only itinerary view when sharing is enabled.
+- `/api/stripe/webhook`: Stripe webhook endpoint that verifies signatures and updates local billing entitlements.
+- `/itineraries/[id]`: not an indexable MVP acquisition surface; if present for compatibility, it must be `noindex,nofollow` and excluded from the sitemap.
 - `/favicon.svg`: static favicon asset used by root metadata and excluded from the locale proxy.
 - `/sitemap.xml`: sitemap output.
 - `/robots.txt`: robots policy output.
+
+## SEO and Indexing
+
+- `/` is the primary SEO page and is indexable.
+- `/demo/rome` can be indexable while it remains a polished public example with a CTA back to `/new`.
+- `/new`, `/login`, `/signup`, `/app/*`, and `/itineraries/[id]` are `noindex,nofollow`.
+- `robots.txt` disallows `/api/` and `/app/`.
+- `/new` and `/itineraries/[id]` are not blocked in `robots.txt` so crawlers can see route-level `noindex` if those URLs are discovered.
+- `sitemap.xml` includes only public indexable pages such as `/` and `/demo/rome`.
+- Public read-only user itinerary sharing and public itinerary discovery are out of scope for MVP.
 
 ## Main Components
 
@@ -67,8 +89,8 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - `GenerationOverlay`: full-screen authenticated itinerary-generation loading experience.
 - `V0ItineraryShell`: premium itinerary workspace with selected-day state, selected-activity state, contextual owner/read-only controls, day tabs, activity timeline, and responsive plan/map switching.
 - `ItineraryMap`: Google Maps JavaScript API map with a fixed dark style, selected-day ordered activity pins, selected-day route line, selected activity highlighting, native Google POI click handling, card/pin/POI callbacks, and deterministic center-route behavior.
-- `ShareToggle`: owner-only public sharing control.
-- `ReadonlyBanner`: public view indicator for non-owner visitors.
+- `CollaborationDialog`: owner-only centered private collaboration modal with a blurred backdrop for searching existing users, inviting editor collaborators, listing current collaborators, showing roles, and removing collaborators.
+- `ReadonlyBanner`: read-only indicator for demo or compatibility views.
 - `DefaultTravelImage`: local placeholder image used anywhere the v0 UI expects dynamic trip or activity imagery before real image enrichment exists.
 - `PlaceImage`: shared place photo renderer that uses access-checked server routes for Google Places Photos, reserves image space with a dark skeleton shimmer while loading, fades loaded images in, and falls back to `DefaultTravelImage` if provider media fails.
 - `UserMenu` / `AccountControls`: authenticated avatar dropdown with identity, Dashboard, Account settings, Subscription, Help Center, and Sign out. It is the only global account/settings entry point; page-specific trip actions stay near the itinerary header.
@@ -90,7 +112,14 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Client renders the saved itinerary from database data, not raw AI output.
 - Image fields in the v0 UI render Google Places Photos when activity photo metadata is available, with local default travel imagery as fallback.
 - Owner actions update itinerary title, day metadata, activity ordering, day counts, and activity counts through server actions with ownership checks. Activity add actions validate selected Google Places IDs server-side and persist place IDs, addresses, coordinates, provider payloads, and photo metadata when available. Activity details are provider-backed and are not manually edited in the first version.
+- Owner and editor collaborator actions update itinerary title, day metadata, activity ordering, day counts, and activity counts through server actions with role-aware access checks. Owner-only actions keep ownership checks.
+- Collaboration invite actions only target existing Travelplanio users, prevent self-invites and duplicate collaborator rows, and do not send email or create pending invites.
+- AI actions on collaborative trips pass through a server-side entitlement boundary based on owner/trip entitlement when billing exists; before billing exists, this boundary is explicit and non-mutating.
+- Owner AI edit actions generate structured previews for trip regeneration, title suggestions, day edits, and activity edits. Destructive previews are applied only after explicit confirmation and use the same ownership, Google Places, photo metadata, transfer estimate, and revalidation patterns as manual edits.
 - Owner POI add-to-trip actions validate the selected Google Place server-side, enforce ownership and day activity limits, append the place as a normal activity, and persist Google Places photo metadata when available.
+- Billing checkout actions lazily create Stripe Customers, create Stripe-hosted Checkout Sessions, and redirect users to Stripe.
+- Billing portal actions create Stripe Customer Portal sessions and redirect users to Stripe.
+- Stripe webhooks update Pro subscription state and Trip Pass unlocks; success URLs only show non-authoritative messages.
 
 ## Map and Place Search Strategy
 

@@ -9,7 +9,7 @@ export async function getItineraryViewModel(id: string): Promise<ItineraryViewMo
     { data: activities, error: activitiesError },
     { data: transferEstimates, error: transferEstimatesError },
   ] = await Promise.all([
-    supabase.from("itineraries").select("id, title, destination, start_date, end_date, is_public, is_favorite").eq("id", id).single(),
+    supabase.from("itineraries").select("id, owner_id, title, destination, start_date, end_date, is_public, is_favorite").eq("id", id).single(),
     supabase.from("itinerary_days").select("id, day_number, date, title, summary, sort_order").eq("itinerary_id", id).order("sort_order"),
     supabase
       .from("activities")

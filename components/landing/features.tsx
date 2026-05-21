@@ -28,8 +28,8 @@ const features = [
   },
   {
     icon: Share2,
-    title: "Easy Sharing",
-    description: "Edit your plans and share them with travel companions or export for offline use.",
+    title: "Trip Collaboration",
+    description: "Invite travel companions as collaborators so the itinerary can be refined in one workspace.",
   },
 ];
 

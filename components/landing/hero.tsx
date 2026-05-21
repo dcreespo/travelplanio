@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Camera, Clock, Coffee, MapPin, Route, Sparkles, Star, Utensils } from "lucide-react";
+import { ArrowRight, Camera, Clock, Coffee, MapPin, Route, Sparkles, Utensils } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
@@ -30,7 +30,7 @@ export function Hero() {
         </h1>
 
         <p className="text-pretty mx-auto mb-10 max-w-2xl text-lg text-muted-foreground sm:text-xl">
-          Create structured day plans with morning activities, lunch, afternoon stops, dinner, and a logical route you can edit before sharing.
+          Create structured day plans with activities, meals, walking times, and map-based routes you can edit before sharing.
         </p>
 
         <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
@@ -46,32 +46,6 @@ export function Hero() {
               View example trip
             </Link>
           </Button>
-        </div>
-
-        <div className="mt-12 flex flex-col items-center gap-4">
-          <div className="flex -space-x-3">
-            {[
-              "https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=80&h=80&fit=crop&crop=face",
-              "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=80&h=80&fit=crop&crop=face",
-              "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=80&h=80&fit=crop&crop=face",
-              "https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=80&h=80&fit=crop&crop=face",
-              "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=80&h=80&fit=crop&crop=face",
-            ].map((src, i) => (
-              // eslint-disable-next-line @next/next/no-img-element -- Keep exact v0 avatar markup and remote image behavior for visual parity.
-              <img key={src} src={src} alt={`Traveler ${i + 1}`} className="h-10 w-10 cursor-pointer rounded-full border-2 border-background object-cover transition-all duration-300 hover:z-10 hover:scale-110 hover:border-primary hover:shadow-lg" />
-            ))}
-            <div className="flex h-10 w-10 items-center justify-center rounded-full border-2 border-background bg-primary text-xs font-semibold text-primary-foreground transition-all duration-300 hover:z-10 hover:scale-110">+50k</div>
-          </div>
-          <div className="flex items-center gap-2">
-            <div className="flex">
-              {[1, 2, 3, 4, 5].map((star) => (
-                <Star key={star} className="h-4 w-4 fill-yellow-500 text-yellow-500" />
-              ))}
-            </div>
-            <span className="text-sm text-muted-foreground">
-              <span className="font-semibold text-foreground">4.9/5</span> from 2,000+ reviews
-            </span>
-          </div>
         </div>
 
         <div className="relative mx-auto mt-16 max-w-4xl">
