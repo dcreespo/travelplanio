@@ -7,10 +7,8 @@ import {
   Calendar,
   ChevronRight,
   Clock,
-  Edit3,
   Globe,
   Heart,
-  MapPin,
   MoreHorizontal,
   Plus,
   Search,
@@ -73,6 +71,7 @@ export function V0AppShell({
   maxDaysPerTrip = 3,
   maxOwnedTrips,
   ownedTripCount,
+  isPro = false,
 }: {
   trips: TripCardView[];
   profile: ProfileView | null;
@@ -80,6 +79,7 @@ export function V0AppShell({
   maxDaysPerTrip?: number;
   maxOwnedTrips?: number;
   ownedTripCount?: number;
+  isPro?: boolean;
 }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabType>(initialTab);
@@ -148,8 +148,9 @@ export function V0AppShell({
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex h-16 items-center justify-between">
             <Link href="/" className="group flex items-center gap-2">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary transition-all duration-300 group-hover:scale-110 group-hover:rotate-3">
-                <MapPin className="h-5 w-5 text-primary-foreground" />
+              <div className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-xl transition-all duration-300 group-hover:scale-110 group-hover:rotate-3">
+                {/* eslint-disable-next-line @next/next/no-img-element -- Next exposes the app icon as the favicon/brand mark. */}
+                <img src="/icon.svg" alt="" aria-hidden="true" className="size-full object-cover" />
               </div>
               <span className="text-xl font-bold text-foreground">Travelplanio</span>
             </Link>
@@ -174,7 +175,7 @@ export function V0AppShell({
             </nav>
 
             <div className="flex items-center gap-2">
-              <AccountControls profile={profile} />
+              <AccountControls profile={profile} isPro={isPro} />
             </div>
           </div>
         </div>
@@ -277,6 +278,7 @@ export function V0AppShell({
                     </div>
                   </div>
 
+                  {itinerary.accessRole === "owner" || itinerary.canDelete !== false ? (
                   <div className="absolute left-3 top-3 z-50">
                     <button
                       type="button"
@@ -302,18 +304,6 @@ export function V0AppShell({
                           aria-label="Close trip actions"
                         />
                         <div className="animate-in fade-in slide-in-from-top-2 absolute left-0 top-full z-50 mt-1 w-44 overflow-hidden rounded-xl border border-border bg-card shadow-xl duration-200">
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setShowDropdown(null);
-                              router.push(`/app/itineraries/${itinerary.id}?edit=1`);
-                            }}
-                            className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-foreground transition-colors hover:bg-secondary"
-                          >
-                            <Edit3 className="h-4 w-4" />
-                            Edit
-                          </button>
                           {itinerary.accessRole === "owner" ? (
                             <button
                               type="button"
@@ -362,6 +352,7 @@ export function V0AppShell({
                       </>
                     ) : null}
                   </div>
+                  ) : null}
 
                   <div className="flex flex-1 flex-col justify-between p-3.5">
                     <div className="flex items-center gap-4 text-sm text-muted-foreground">

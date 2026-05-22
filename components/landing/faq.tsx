@@ -1,3 +1,5 @@
+import { Plus } from "lucide-react";
+
 export const landingFaqs = [
   {
     question: "What is Travelplanio?",
@@ -38,7 +40,7 @@ export const landingFaqs = [
 
 export function FAQ() {
   return (
-    <section id="faq" className="px-4 py-24 sm:px-6 lg:px-8">
+    <section id="faq" className="px-4 pb-12 pt-24 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-4xl">
         <div className="mb-12 text-center">
           <p className="mb-3 text-sm font-medium text-primary">FAQ</p>
@@ -51,7 +53,9 @@ export function FAQ() {
             <details key={item.question} className="group p-6 open:bg-secondary/30">
               <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-left text-lg font-semibold text-card-foreground">
                 {item.question}
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-border text-xl leading-none text-primary transition-transform group-open:rotate-45">+</span>
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-border text-primary transition-transform group-open:rotate-45">
+                  <Plus className="size-4" />
+                </span>
               </summary>
               <p className="mt-3 max-w-3xl leading-7 text-muted-foreground">{item.answer}</p>
             </details>

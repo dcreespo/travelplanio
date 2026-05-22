@@ -3,7 +3,8 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 
-import { loginSchema, profileSchema, signupSchema } from "@/lib/auth/schemas";
+import { loginSchema, passwordResetRequestSchema, passwordUpdateSchema, profileSchema, signupSchema } from "@/lib/auth/schemas";
+import { getAppUrl } from "@/lib/env";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 import { createItineraryForUser } from "@/lib/itinerary/actions";
 import { itineraryGenerationInputSchema, type ItineraryGenerationInput } from "@/lib/itinerary/schema";
@@ -13,6 +14,10 @@ export type AuthActionState = {
   error?: string;
   message?: string;
 };
+
+function passwordResetRedirectUrl() {
+  return `${getAppUrl()}/auth/callback?next=/reset-password`;
+}
 
 function getPendingItineraryInput(formData: FormData): ItineraryGenerationInput | null {
   if (formData.get("postAuthIntent") !== "generateItinerary") {
@@ -160,4 +165,79 @@ export async function updateProfileAction(_state: AuthActionState, formData: For
   revalidatePath("/app/settings");
 
   return { message: getDictionary("en").auth.profileUpdated };
+}
+
+export async function requestPasswordResetAction(_state: AuthActionState, formData: FormData): Promise<AuthActionState> {
+  const input = passwordResetRequestSchema.safeParse({
+    email: formData.get("email"),
+  });
+
+  if (!input.success) {
+    return { error: "Enter the email address for your account." };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const { error } = await supabase.auth.resetPasswordForEmail(input.data.email, {
+    redirectTo: passwordResetRedirectUrl(),
+  });
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  return { message: "If an account exists for that email, a password reset link is on its way." };
+}
+
+export async function requestCurrentUserPasswordResetAction(_state: AuthActionState, _formData: FormData): Promise<AuthActionState> {
+  void _state;
+  void _formData;
+
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user?.email) {
+    redirect("/login");
+  }
+
+  const { error } = await supabase.auth.resetPasswordForEmail(user.email, {
+    redirectTo: passwordResetRedirectUrl(),
+  });
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  return { message: "Password reset email sent. Use the link in your inbox to choose a new password." };
+}
+
+export async function updatePasswordAction(_state: AuthActionState, formData: FormData): Promise<AuthActionState> {
+  const input = passwordUpdateSchema.safeParse({
+    password: formData.get("password"),
+    confirmPassword: formData.get("confirmPassword"),
+  });
+
+  if (!input.success) {
+    return { error: "Use at least 8 characters and make sure both passwords match." };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    return { error: "This reset link has expired. Request a new password reset email." };
+  }
+
+  const { error } = await supabase.auth.updateUser({
+    password: input.data.password,
+  });
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  return { message: "Password updated. You can continue using Travelplanio." };
 }

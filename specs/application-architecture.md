@@ -45,11 +45,14 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - `/`: SEO landing page with v0 conversion copy and sign-up calls to action.
 - `/new`: public itinerary creation form for signed-out visitors; signed-in users redirect to `/app/new`.
 - `/demo/rome`: public static example itinerary using the real itinerary workspace, static demo data, and optimized local WebP images in `public/demo/rome/`, with no authentication or Supabase writes required.
-- `/login`: plain fallback login dialog for protected redirects and direct visits.
+- `/login`: plain fallback login dialog for protected redirects and direct visits, including a forgot-password link.
+- `/forgot-password`: password reset request page backed by Supabase Auth reset email.
+- `/auth/callback`: Supabase auth code exchange route used by password recovery and other auth redirects.
+- `/reset-password`: password update page opened from a valid Supabase recovery link.
 - `/signup`: plain fallback sign-up dialog with username and display name collection for protected redirects and direct visits.
 - `/app`: authenticated dashboard with saved itineraries and new generation entry point. It does not expose an Explore tab until public trip exploration has a real implementation.
 - `/app`: authenticated dashboard includes owned trips and private trips shared with the user as editor collaborator, with shared trips visually labeled.
-- `/app/settings`: authenticated account settings page with Profile, Security, Subscription, Notifications, and Help sections. The Profile section preserves username and display-name editing.
+- `/app/settings`: authenticated account settings page with Profile, Security, Subscription, and Usage sections. The Profile section preserves username and display-name editing, Security sends password reset email, Subscription shows the local billing overview, and Usage shows current plan/quota consumption.
 - `/app/new`: itinerary generation form.
 - `/app/itineraries/[id]`: editable owner itinerary view using the v0 trip layout and existing map implementation.
 - `/api/places/autocomplete`: server-side Google Places autocomplete proxy for destination suggestions.
@@ -57,7 +60,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - `/api/places/photo`: server-side Google Places photo redirect helper for transient POI detail photos.
 - `/api/stripe/webhook`: Stripe webhook endpoint that verifies signatures and updates local billing entitlements.
 - `/itineraries/[id]`: not an indexable MVP acquisition surface; if present for compatibility, it must be `noindex,nofollow` and excluded from the sitemap.
-- `/favicon.svg`: static favicon asset used by root metadata and excluded from the locale proxy.
+- `/icon.svg`: static favicon asset used by root metadata and excluded from the locale proxy.
 - `/sitemap.xml`: sitemap output.
 - `/robots.txt`: robots policy output.
 
@@ -65,7 +68,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 
 - `/` is the primary SEO page and is indexable.
 - `/demo/rome` can be indexable while it remains a polished public example with a CTA back to `/new`.
-- `/new`, `/login`, `/signup`, `/app/*`, and `/itineraries/[id]` are `noindex,nofollow`.
+- `/new`, `/login`, `/forgot-password`, `/reset-password`, `/signup`, `/app/*`, and `/itineraries/[id]` are `noindex,nofollow`.
 - `robots.txt` disallows `/api/` and `/app/`.
 - `/new` and `/itineraries/[id]` are not blocked in `robots.txt` so crawlers can see route-level `noindex` if those URLs are discovered.
 - `sitemap.xml` includes only public indexable pages such as `/` and `/demo/rome`.
@@ -81,7 +84,9 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - `MobileMenu`: full-screen hamburger navigation for public and authenticated mobile headers.
 - `SiteFooter`: landing footer with centered brand copy and copyright.
 - Root layout loads Geist Sans and Geist Mono through `next/font/google`.
-- `AuthForm`: shared sign-up and login form patterns.
+- `AuthForm`: shared sign-up and login form patterns, including login password recovery entry.
+- `PasswordResetRequestForm`: reusable password reset email request form for signed-out recovery and signed-in Security settings.
+- `PasswordUpdateForm`: password update form for active Supabase recovery sessions.
 - `ItineraryGenerationForm`: destination and optional date input.
 - `DestinationAutocomplete`: shared destination input with debounced server-side Google Places suggestions and required selected-place state.
 - `ActivityPlaceAutocomplete`: itinerary edit-mode place input with debounced server-side Google Places text-search suggestions scoped to the trip destination and required selected-place state for new or changed activity places.
@@ -93,7 +98,8 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - `ReadonlyBanner`: read-only indicator for demo or compatibility views.
 - `DefaultTravelImage`: local placeholder image used anywhere the v0 UI expects dynamic trip or activity imagery before real image enrichment exists.
 - `PlaceImage`: shared place photo renderer that uses access-checked server routes for Google Places Photos, reserves image space with a dark skeleton shimmer while loading, fades loaded images in, and falls back to `DefaultTravelImage` if provider media fails.
-- `UserMenu` / `AccountControls`: authenticated avatar dropdown with identity, Dashboard, Account settings, Subscription, Help Center, and Sign out. It is the only global account/settings entry point; page-specific trip actions stay near the itinerary header.
+- `UserMenu` / `AccountControls`: authenticated avatar dropdown with identity, optional Pro badge, Dashboard, Account settings, Subscription, and Sign out. It is the only global account/settings entry point; page-specific trip actions stay near the itinerary header.
+- `AccountUsageSummary`: server-side billing helper that summarizes owned trip count, monthly AI usage, structural trip usage, and Trip Pass usage for Account Settings without trusting client-submitted plan data.
 
 ## AI Generation Flow
 

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { CreditCard, HelpCircle, LayoutDashboard, LogOut, Settings, UserCircle, X } from "lucide-react";
+import { CreditCard, LayoutDashboard, LogOut, Settings, UserCircle, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -15,9 +15,10 @@ type AccountControlsProps = {
     display_name?: string | null;
     email?: string | null;
   } | null;
+  isPro?: boolean;
 };
 
-export function AccountControls({ profile }: AccountControlsProps) {
+export function AccountControls({ profile, isPro = false }: AccountControlsProps) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -42,7 +43,7 @@ export function AccountControls({ profile }: AccountControlsProps) {
                 </button>
               </div>
               <div className="flex-1 overflow-y-auto px-4 py-5">
-                <AccountMenuContent displayName={displayName} secondaryIdentity={secondaryIdentity} isDashboard={isDashboard} onNavigate={() => setOpen(false)} mobile />
+                <AccountMenuContent displayName={displayName} secondaryIdentity={secondaryIdentity} isDashboard={isDashboard} isPro={isPro} onNavigate={() => setOpen(false)} mobile />
               </div>
             </div>
           </div>,
@@ -67,12 +68,13 @@ export function AccountControls({ profile }: AccountControlsProps) {
     <div ref={containerRef} className="relative">
       <button type="button" onClick={() => setOpen((current) => !current)} className="flex size-9 cursor-pointer list-none items-center justify-center rounded-full bg-primary/20 text-sm font-semibold text-primary ring-2 ring-transparent transition hover:bg-primary/30 hover:ring-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60" aria-label="Open account menu" aria-expanded={open}>
         {initials || <UserCircle className="size-5" />}
+        {isPro ? <span className="absolute -bottom-1.5 -right-2.5 inline-flex h-4 min-w-8 items-center justify-center rounded-full border border-primary/30 bg-primary/20 px-1.5 text-[9px] font-bold uppercase leading-none text-primary shadow-sm">Pro</span> : null}
       </button>
 
       {open ? (
         <>
           <div className="absolute right-0 top-full z-50 mt-2 hidden w-64 overflow-hidden rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-xl md:block">
-            <AccountMenuContent displayName={displayName} secondaryIdentity={secondaryIdentity} isDashboard={isDashboard} onNavigate={() => setOpen(false)} />
+            <AccountMenuContent displayName={displayName} secondaryIdentity={secondaryIdentity} isDashboard={isDashboard} isPro={isPro} onNavigate={() => setOpen(false)} />
           </div>
           {mobilePanel}
         </>
@@ -85,12 +87,14 @@ function AccountMenuContent({
   displayName,
   secondaryIdentity,
   isDashboard,
+  isPro,
   onNavigate,
   mobile = false,
 }: {
   displayName: string;
   secondaryIdentity?: string | null;
   isDashboard: boolean;
+  isPro: boolean;
   onNavigate: () => void;
   mobile?: boolean;
 }) {
@@ -110,7 +114,10 @@ function AccountMenuContent({
               .toUpperCase() || <UserCircle className="size-5" />}
           </div>
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold">{displayName}</p>
+            <div className="flex min-w-0 items-center gap-2">
+              <p className="truncate text-sm font-semibold">{displayName}</p>
+              {isPro ? <span className="inline-flex h-5 shrink-0 items-center justify-center rounded-full border border-primary/30 bg-primary/20 px-2 text-[10px] font-bold uppercase leading-none text-primary">Pro</span> : null}
+            </div>
             {secondaryIdentity ? <p className="mt-0.5 truncate text-xs text-muted-foreground">{secondaryIdentity}</p> : null}
           </div>
         </div>
@@ -138,13 +145,6 @@ function AccountMenuContent({
           Subscription
         </Link>
       </div>
-
-      <div className={cn("my-1 h-px bg-border", mobile ? "my-4" : null)} />
-      <Link href="/app/settings?section=help" onClick={onNavigate} className={cn(itemClassName, "hover:bg-secondary")}>
-        <HelpCircle className={iconClassName} />
-        Help Center
-      </Link>
-
       <div className={cn("my-1 h-px bg-border", mobile ? "my-4" : null)} />
       <form action={logoutAction}>
         <button type="submit" className={cn(itemClassName, "text-red-500 hover:bg-red-500/10")}>

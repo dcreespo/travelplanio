@@ -760,7 +760,7 @@ export function V0ItineraryShell({
                       </div>
                     </>
                   ) : null}
-                  {canEditContent && accountProfile ? <AccountControls profile={accountProfile} /> : null}
+                  {canEditContent && accountProfile ? <AccountControls profile={accountProfile} isPro={billing?.entitlementKind === "pro"} /> : null}
                 </div>
               </div>
 

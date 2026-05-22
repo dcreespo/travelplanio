@@ -6,6 +6,8 @@ Travelplanio stores user profiles and itineraries in Supabase Postgres, with Sup
 
 - Users can sign up with email and password.
 - Users can log in and log out.
+- Users can request a password reset email from the login flow.
+- Users can set a new password from a valid Supabase password recovery link.
 - Signed-out visitors can fill out the public itinerary creation form before authenticating.
 - Signed-out visitors must sign up or sign in before itinerary generation writes data.
 - Pending public creation form data is carried through the auth modal so generation can resume after successful authentication.
@@ -33,9 +35,13 @@ Travelplanio stores user profiles and itineraries in Supabase Postgres, with Sup
 - Users can unlock Trip Pass for one owned itinerary through Stripe-hosted Checkout.
 - Users can open Stripe-hosted Customer Portal from Account settings to manage payment methods, invoices, cancellation, and subscriptions.
 - Public read-only user itinerary sharing is not part of the MVP; itinerary access is limited to owners and authenticated editor collaborators.
-- Signed-in users can open an avatar account menu with identity, Dashboard, Account settings, Subscription, Help Center, and Sign out.
+- Signed-in users can open an avatar account menu with identity, Dashboard, Account settings, Subscription, and Sign out.
+- Pro users see a compact Pro badge on their avatar/account menu.
 - Global settings gear controls are not shown in public or authenticated navigation; account settings are accessed through the avatar menu.
-- Users may see v0-style subscription, notification, and support sections as clearly marked non-mutating placeholders until those features persist data.
+- Account settings includes Profile, Security, Subscription, and Usage sections for the MVP.
+- The Security section sends a password reset email for the signed-in account.
+- The Usage section shows account plan limits, current monthly AI usage, structural trip limits, and itinerary-specific Trip Pass usage.
+- Notification and Help Center settings are not part of the MVP account settings surface.
 
 ## Database Schema
 
@@ -172,7 +178,10 @@ itinerary_collaborators (
 - AI edit previews and apply actions validate ownership and structured output before persistence, and destructive AI edits require explicit apply.
 - Placeholder account and trip controls copied from the v0 UI must not create persistent records or modify user data until their server behavior is implemented.
 - Favorite and delete controls on dashboard and owner trip-detail views are backed by server actions and use optimistic UI updates so the interface does not wait on the network before reflecting the requested change.
-- Subscription, notification, security, and help controls inside Account settings are visual placeholders only in the first version unless backed by a real implementation.
+- Subscription and Security controls inside Account settings are backed by real billing and password reset flows.
+- Usage controls inside Account settings read existing itinerary, Trip Pass, and usage ledger data server-side; they do not create a separate quota store.
+- Usage displays owned trips, monthly AI trip generations, monthly smart AI edits, monthly full trip recreations, longest owned trip day count, busiest day activity count, and active Trip Pass usage scoped to each unlocked itinerary.
+- Notification and Help Center controls are intentionally omitted from MVP account settings.
 
 ## Related Specs
 
@@ -185,5 +194,7 @@ itinerary_collaborators (
 - Planned: `lib/supabase/`
 - Planned: `supabase/migrations/`
 - Planned: `app/login/`
+- Planned: `app/forgot-password/`
+- Planned: `app/reset-password/`
 - Planned: `app/signup/`
 - Planned: `app/app/settings/`

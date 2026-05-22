@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useActionState } from "react";
 
 import { GenerationOverlay } from "@/components/app/generation-overlay";
@@ -59,6 +60,13 @@ export function AuthForm({ action, mode, pendingItinerary }: AuthFormProps) {
           {dictionary.auth.password}
           <Input name="password" type="password" required minLength={8} autoComplete={isSignup ? "new-password" : "current-password"} />
         </label>
+        {!isSignup ? (
+          <div className="-mt-2 text-right">
+            <Link href="/forgot-password" className="text-sm font-medium text-primary underline-offset-4 hover:underline">
+              Forgot password?
+            </Link>
+          </div>
+        ) : null}
         {state.error ? <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{state.error}</p> : null}
         <Button type="submit" className="h-11 bg-primary text-primary-foreground hover:bg-primary/90" disabled={pending}>
           {pending ? dictionary.auth.pleaseWait : isSignup ? dictionary.auth.createAccountTitle : dictionary.auth.signIn}

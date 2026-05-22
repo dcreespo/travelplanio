@@ -138,6 +138,7 @@ declare global {
 
 const defaultMapCenter: GoogleLatLngLiteral = { lat: 20, lng: 0 };
 const defaultMapZoom = 2;
+const worldTileSize = 256;
 const googleMapsScriptId = "travelplanio-google-maps-js";
 let markerDeprecationWarningFilterInstalled = false;
 
@@ -170,6 +171,43 @@ function getGoogleMapsApiKey() {
 
 function getGoogleMapsMapId() {
   return process.env.NEXT_PUBLIC_GOOGLE_MAPS_DARK_MAP_ID?.trim() || undefined;
+}
+
+function latLngToWorldPixel(latLng: GoogleLatLngLiteral, zoom: number) {
+  const scale = worldTileSize * 2 ** zoom;
+  const sinLat = Math.sin((latLng.lat * Math.PI) / 180);
+  const clampedSinLat = Math.min(Math.max(sinLat, -0.9999), 0.9999);
+
+  return {
+    x: ((latLng.lng + 180) / 360) * scale,
+    y: (0.5 - Math.log((1 + clampedSinLat) / (1 - clampedSinLat)) / (4 * Math.PI)) * scale,
+  };
+}
+
+function worldPixelToLatLng(point: { x: number; y: number }, zoom: number): GoogleLatLngLiteral {
+  const scale = worldTileSize * 2 ** zoom;
+  const lng = (point.x / scale) * 360 - 180;
+  const mercatorY = 0.5 - point.y / scale;
+  const lat = (90 - (360 * Math.atan(Math.exp(-mercatorY * 2 * Math.PI))) / Math.PI);
+
+  return { lat, lng };
+}
+
+function getSelectedPointCameraCenter(point: GoogleLatLngLiteral, mapHeight: number, zoom: number): GoogleLatLngLiteral {
+  if (!Number.isFinite(zoom) || mapHeight <= 0) {
+    return point;
+  }
+
+  const selectedPoint = latLngToWorldPixel(point, zoom);
+  const verticalOffset = Math.min(260, Math.max(120, Math.round(mapHeight * 0.24)));
+
+  return worldPixelToLatLng(
+    {
+      x: selectedPoint.x,
+      y: selectedPoint.y + verticalOffset,
+    },
+    zoom,
+  );
 }
 
 function installGoogleMarkerDeprecationWarningFilter() {
@@ -620,7 +658,11 @@ function GoogleItineraryMap({ points, selectedPoiId, routeKey, selectedActivityI
     const selectedPoint = points.find((point) => point.activityId === selectedActivityId);
     if (!selectedPoint) return;
 
-    map.panTo({ lat: selectedPoint.latitude, lng: selectedPoint.longitude });
+    const zoom = map.getZoom() ?? defaultMapZoom;
+    const mapHeight = containerRef.current?.clientHeight ?? 0;
+    const cameraCenter = getSelectedPointCameraCenter({ lat: selectedPoint.latitude, lng: selectedPoint.longitude }, mapHeight, zoom);
+
+    map.panTo(cameraCenter);
   }, [points, selectedActivityId]);
 
   useEffect(() => {
@@ -640,7 +682,7 @@ function GoogleItineraryMap({ points, selectedPoiId, routeKey, selectedActivityI
           clearFitTimeouts();
           fitRouteBounds(pointsRef.current);
         }}
-        className="absolute right-14 top-2.5 z-10 rounded-md border border-white/10 bg-white px-3 py-2 text-xs font-bold text-slate-900 shadow-lg transition-colors hover:bg-cyan-50"
+        className="absolute right-4 top-4 z-10 rounded-md border border-white/10 bg-white px-3 py-2 text-xs font-bold text-slate-900 shadow-lg transition-colors hover:bg-cyan-50"
       >
         Center route
       </button>

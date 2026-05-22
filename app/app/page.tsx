@@ -144,6 +144,7 @@ export default async function DashboardPage() {
       maxDaysPerTrip={entitlement.limits.maxDaysPerTrip}
       maxOwnedTrips={entitlement.kind === "pro" ? entitlement.limits.maxPremiumTrips : entitlement.limits.maxTrips}
       ownedTripCount={(ownedItineraries ?? []).length}
+      isPro={entitlement.kind === "pro"}
     />
   );
 }

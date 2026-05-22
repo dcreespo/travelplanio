@@ -1,23 +1,20 @@
 import Link from "next/link";
-import { ArrowRight, Route, Sparkles } from "lucide-react";
+import { ArrowRight, Route } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
 export function CTA() {
   return (
-    <section className="px-4 py-24 sm:px-6 lg:px-8">
+    <section className="px-4 pb-24 pt-12 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-4xl">
-        <div className="group relative overflow-hidden rounded-3xl border border-border bg-card p-12 text-center transition-all duration-500 hover:border-primary/30 hover:shadow-2xl hover:shadow-primary/10">
+        <div className="group relative overflow-hidden rounded-3xl border border-border bg-card p-8 text-center transition-all duration-500 hover:border-primary/30 hover:shadow-2xl hover:shadow-primary/10 sm:p-10 lg:p-12">
           <div className="pointer-events-none absolute inset-0 overflow-hidden">
             <div className="absolute -right-24 -top-24 h-96 w-96 rounded-full bg-primary/10 blur-3xl transition-transform duration-700 group-hover:scale-110 group-hover:bg-primary/15" />
             <div className="absolute -bottom-24 -left-24 h-96 w-96 rounded-full bg-primary/5 blur-3xl transition-transform duration-700 group-hover:scale-110 group-hover:bg-primary/10" />
           </div>
 
           <div className="relative">
-            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1">
-              <Sparkles className="h-3 w-3 animate-pulse text-primary" />
-              <span className="text-xs font-medium text-primary">No credit card required</span>
-            </div>
+            <p className="mb-3 text-sm font-medium text-primary">Start planning</p>
 
             <h2 className="text-balance mb-4 text-3xl font-bold text-card-foreground transition-colors duration-500 group-hover:text-primary/90 sm:text-4xl md:text-5xl">Ready to plan your next adventure?</h2>
             <p className="mx-auto mb-8 max-w-xl text-lg text-muted-foreground">Create an AI-generated itinerary for one destination, then refine the days, places, and route before your trip.</p>

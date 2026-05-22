@@ -1,4 +1,5 @@
 import { PublicHeaderClient } from "@/components/navigation/public-header-client";
+import { getUserBillingState } from "@/lib/billing/entitlements";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 type PublicHeaderProps = {
@@ -14,14 +15,17 @@ export function PublicHeader({ showAnchors = false }: PublicHeaderProps) {
       } = await supabase.auth.getUser();
 
       if (!user) {
-        return { isAuthenticated: false, profile: null };
+        return { isAuthenticated: false, profile: null, isPro: false };
       }
 
-      const { data: profile } = await supabase.from("profiles").select("username, display_name").eq("id", user.id).single();
+      const [{ data: profile }, billing] = await Promise.all([
+        supabase.from("profiles").select("username, display_name").eq("id", user.id).single(),
+        getUserBillingState(user.id, supabase),
+      ]);
 
-      return { isAuthenticated: true, profile: profile ? { ...profile, email: user.email } : { email: user.email } };
+      return { isAuthenticated: true, profile: profile ? { ...profile, email: user.email } : { email: user.email }, isPro: billing.plan === "pro" };
     } catch {
-      return { isAuthenticated: false, profile: null };
+      return { isAuthenticated: false, profile: null, isPro: false };
     }
   }
 
@@ -32,9 +36,9 @@ async function PublicHeaderContent({
   showAnchors,
   sessionProfilePromise,
 }: PublicHeaderProps & {
-  sessionProfilePromise: Promise<{ isAuthenticated: boolean; profile: { username?: string | null; display_name?: string | null; email?: string | null } | null }>;
+  sessionProfilePromise: Promise<{ isAuthenticated: boolean; profile: { username?: string | null; display_name?: string | null; email?: string | null } | null; isPro: boolean }>;
 }) {
-  const { isAuthenticated, profile } = await sessionProfilePromise;
+  const { isAuthenticated, profile, isPro } = await sessionProfilePromise;
 
-  return <PublicHeaderClient showAnchors={showAnchors} isAuthenticated={isAuthenticated} profile={profile} />;
+  return <PublicHeaderClient showAnchors={showAnchors} isAuthenticated={isAuthenticated} profile={profile} isPro={isPro} />;
 }
