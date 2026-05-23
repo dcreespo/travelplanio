@@ -23,7 +23,7 @@ const dictionaries = {
     hero: {
       badge: "AI travel planning for one destination at a time",
       title: "Turn a destination into a clean, mapped itinerary in minutes.",
-      subtitle: "Travelplanio creates structured day plans with activities, meals, walking times, and map-based routes you can edit before sharing.",
+      subtitle: "Travelplanio creates structured day plans with activities, meals, walking times, and map-based routes in minutes.",
       primaryCta: "Plan my trip",
       secondaryCta: "Open app",
       bullets: ["Validated plans", "Map-first routes", "English-only"],

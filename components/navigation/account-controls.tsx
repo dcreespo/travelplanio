@@ -34,7 +34,7 @@ export function AccountControls({ profile, isPro = false }: AccountControlsProps
   const mobilePanel =
     open && typeof document !== "undefined"
       ? createPortal(
-          <div className="fixed inset-0 z-[120] bg-background text-foreground md:hidden" role="dialog" aria-modal="true" aria-label="Account menu">
+          <div className="fixed inset-0 z-120 bg-background text-foreground md:hidden" role="dialog" aria-modal="true" aria-label="Account menu">
             <div className="flex h-full flex-col">
               <div className="flex h-16 items-center justify-between border-b border-border px-4">
                 <p className="text-sm font-semibold">Account</p>
@@ -68,7 +68,7 @@ export function AccountControls({ profile, isPro = false }: AccountControlsProps
     <div ref={containerRef} className="relative">
       <button type="button" onClick={() => setOpen((current) => !current)} className="flex size-9 cursor-pointer list-none items-center justify-center rounded-full bg-primary/20 text-sm font-semibold text-primary ring-2 ring-transparent transition hover:bg-primary/30 hover:ring-primary/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60" aria-label="Open account menu" aria-expanded={open}>
         {initials || <UserCircle className="size-5" />}
-        {isPro ? <span className="absolute -bottom-1.5 -right-2.5 inline-flex h-4 min-w-8 items-center justify-center rounded-full border border-primary/30 bg-primary/20 px-1.5 text-[9px] font-bold uppercase leading-none text-primary shadow-sm">Pro</span> : null}
+        {isPro ? <span className="absolute -bottom-1.5 left-1/2 inline-flex h-4 min-w-8 -translate-x-1/2 items-center justify-center rounded-full border border-primary/30 bg-primary/20 px-1.5 text-[9px] font-bold uppercase leading-none text-primary shadow-sm">Pro</span> : null}
       </button>
 
       {open ? (

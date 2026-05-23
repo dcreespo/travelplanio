@@ -75,7 +75,7 @@ Audit Travelplanio's current SEO, metadata, social sharing, structured data, lan
 - Alternative title: `AI Travel Itinerary Planner | Travelplanio`
 - Meta description: `Generate editable, map-based travel itineraries with AI. Plan days, activities, walking routes, and trip details in minutes with Travelplanio.`
 - H1: Keep `Plan your perfect trip with AI precision`, or consider `Plan your trip with an AI travel itinerary planner` if stronger exact-match search alignment is desired.
-- Hero subheading: `Create structured day plans with activities, meals, walking times, and map-based routes you can edit before sharing.`
+- Hero subheading: `Create structured day plans with activities, meals, walking times, and map-based routes in minutes.`
 - Primary CTA: `Start planning free`
 - Secondary CTA: `View example trip`
 - Features heading: `AI itinerary planning with editable days and mapped routes`

@@ -19,7 +19,7 @@ export const landingFaqs = [
   {
     question: "Can I collaborate with others?",
     answer:
-      "Yes. Trip owners can invite existing Travelplanio users as editor collaborators so they can help update itinerary content.",
+      "Yes. Trip owners can invite existing Travelplanio users as editor collaborators so they can help update itinerary content. This feature is only available for Trip Pass and Pro Plan.",
   },
   {
     question: "Does Travelplanio use real places on the map?",
@@ -48,16 +48,17 @@ export function FAQ() {
           <p className="mx-auto max-w-2xl text-lg text-muted-foreground">A quick look at how Travelplanio creates editable, map-based itineraries.</p>
         </div>
 
-        <div className="divide-y divide-border rounded-2xl border border-border bg-card">
+        <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-xl shadow-primary/5 transition-all duration-500 hover:border-primary/25 hover:shadow-2xl hover:shadow-primary/10">
           {landingFaqs.map((item) => (
-            <details key={item.question} className="group p-6 open:bg-secondary/30">
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-left text-lg font-semibold text-card-foreground">
-                {item.question}
-                <span className="flex size-8 shrink-0 items-center justify-center rounded-full border border-border text-primary transition-transform group-open:rotate-45">
-                  <Plus className="size-4" />
+            <details key={item.question} className="group relative border-b border-border transition-colors duration-300 last:border-b-0 open:bg-secondary/30 hover:bg-secondary/20">
+              <span className="absolute inset-y-0 left-0 w-1 bg-primary opacity-0 transition-opacity duration-300 group-hover:opacity-60 group-open:opacity-100" aria-hidden="true" />
+              <summary className="relative flex cursor-pointer list-none items-center justify-between gap-4 px-6 py-6 text-left text-lg font-semibold text-card-foreground transition-colors duration-300 group-hover:text-primary [&::-webkit-details-marker]:hidden">
+                <span className="min-w-0 flex-1">{item.question}</span>
+                <span className="flex size-9 shrink-0 items-center justify-center rounded-full border border-border bg-primary/5 text-primary leading-none transition-all duration-300 group-hover:scale-110 group-hover:border-primary/50 group-hover:bg-primary/15 group-hover:shadow-lg group-hover:shadow-primary/10 group-open:rotate-45 group-open:border-primary/60 group-open:bg-primary/20">
+                  <Plus className="block size-4" />
                 </span>
               </summary>
-              <p className="mt-3 max-w-3xl leading-7 text-muted-foreground">{item.answer}</p>
+              <p className="relative max-w-3xl px-6 pb-6 leading-7 text-muted-foreground opacity-0 transition-all duration-300 group-open:opacity-100">{item.answer}</p>
             </details>
           ))}
         </div>

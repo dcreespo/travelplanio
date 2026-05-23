@@ -55,9 +55,9 @@ export default async function AccountSettingsPage({ searchParams }: SettingsPage
   const accountProfile = profile ? { ...profile, email: user.email } : { email: user.email };
 
   return (
-    <main className="min-h-screen bg-background px-4 py-6 text-foreground sm:px-6 lg:px-8">
-      <div className="mx-auto w-full max-w-6xl">
-        <div className="mb-8 flex items-center justify-between gap-4">
+    <main className="min-h-screen overflow-x-hidden bg-background px-3 py-5 text-foreground sm:px-6 sm:py-6 lg:px-8">
+      <div className="mx-auto w-full max-w-6xl min-w-0">
+        <div className="mb-6 flex min-w-0 items-center justify-between gap-3 sm:mb-8 sm:gap-4">
           <Button asChild variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground">
             <Link href="/app">
               <ArrowLeft className="h-4 w-4" />
@@ -67,27 +67,29 @@ export default async function AccountSettingsPage({ searchParams }: SettingsPage
           <AccountControls profile={accountProfile} isPro={billingState.plan === "pro"} />
         </div>
 
-        <div className="mb-8 grid gap-4 rounded-3xl border border-border bg-card/70 p-6 shadow-2xl shadow-primary/5 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
-          <div>
+        <div className="mb-6 grid min-w-0 gap-4 rounded-2xl border border-border bg-card/70 p-4 shadow-2xl shadow-primary/5 sm:mb-8 sm:rounded-3xl sm:p-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+          <div className="min-w-0">
             <p className="text-sm font-medium uppercase tracking-wide text-primary">Account</p>
-            <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">Account settings</h1>
+            <h1 className="mt-2 text-2xl font-bold tracking-tight sm:text-4xl">Account settings</h1>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">Manage your Travelplanio profile and account preferences from one place.</p>
           </div>
-          <div className="grid gap-2 text-sm text-muted-foreground sm:grid-cols-2 lg:min-w-80 lg:grid-cols-1">
+          <div className="grid min-w-0 gap-2 text-sm text-muted-foreground sm:grid-cols-2 lg:min-w-80 lg:grid-cols-1">
             <p className="flex min-w-0 items-center gap-2 rounded-xl border border-border bg-secondary/50 px-3 py-2">
               <Mail className="size-4 shrink-0 text-primary" />
               <span className="truncate">{user.email}</span>
             </p>
-            <p className="flex items-center gap-2 rounded-xl border border-border bg-secondary/50 px-3 py-2">
+            <p className="flex min-w-0 items-center gap-2 rounded-xl border border-border bg-secondary/50 px-3 py-2">
               <Calendar className="size-4 shrink-0 text-primary" />
-              {copy.memberSince} {profile?.created_at ? new Date(profile.created_at).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" }) : copy.today}
+              <span className="truncate">
+                {copy.memberSince} {profile?.created_at ? new Date(profile.created_at).toLocaleDateString("en", { month: "short", day: "numeric", year: "numeric" }) : copy.today}
+              </span>
             </p>
           </div>
         </div>
 
-        <div className="grid gap-5 md:grid-cols-[220px_minmax(0,1fr)] lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-6">
-          <aside className="rounded-2xl border border-border bg-card p-2 md:sticky md:top-6 md:self-start">
-            <nav className="flex gap-2 overflow-x-auto pb-1 md:grid md:gap-1 md:overflow-visible md:pb-0" aria-label="Account settings sections">
+        <div className="grid min-w-0 gap-5 md:grid-cols-[220px_minmax(0,1fr)] lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-6">
+          <aside className="min-w-0 rounded-2xl border border-border bg-card p-2 md:sticky md:top-6 md:self-start">
+            <nav className="flex min-w-0 gap-2 overflow-x-auto overscroll-x-contain pb-1 md:grid md:gap-1 md:overflow-visible md:pb-0" aria-label="Account settings sections">
               {sections.map((item) => {
                 const Icon = item.icon;
                 const selected = activeSection === item.id;
@@ -97,7 +99,7 @@ export default async function AccountSettingsPage({ searchParams }: SettingsPage
                     key={item.id}
                     href={item.id === "profile" ? "/app/settings" : `/app/settings?section=${item.id}`}
                     className={cn(
-                      "flex flex-1 shrink-0 items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:gap-3 md:w-full md:justify-start",
+                      "flex shrink-0 items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:flex-1 sm:gap-3 md:w-full md:justify-start",
                       selected ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-secondary hover:text-foreground",
                     )}
                   >
@@ -109,22 +111,13 @@ export default async function AccountSettingsPage({ searchParams }: SettingsPage
             </nav>
           </aside>
 
-          <section className="min-w-0 rounded-2xl border border-border bg-card p-5 text-left shadow-2xl shadow-primary/5 sm:p-6">
+          <section className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card p-4 text-left shadow-2xl shadow-primary/5 sm:p-6">
             {activeSection === "profile" ? (
-              <div className="grid items-start gap-6 lg:grid-cols-[minmax(260px,0.8fr)_minmax(0,1.2fr)]">
+              <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-4">
-                    <div className="flex size-16 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/20">
-                      <UserCircle className="size-8" />
-                    </div>
-                    <div className="min-w-0">
-                      <p className="truncate text-sm text-muted-foreground">@{username}</p>
-                      <h2 className="truncate text-2xl font-bold tracking-tight text-foreground">{displayName}</h2>
-                    </div>
-                  </div>
-                  <p className="mt-4 text-sm leading-6 text-muted-foreground">{copy.profileDetailsBody}</p>
+                  <ProfileSectionIntro username={username} displayName={displayName} body={copy.profileDetailsBody} />
                 </div>
-                <div>
+                <div className="rounded-2xl border border-border bg-background/45 p-4 sm:p-5">
                   <h3 className="mb-4 text-lg font-semibold">{copy.profileDetails}</h3>
                   <ProfileForm username={username} displayName={displayName} />
                 </div>
@@ -148,6 +141,57 @@ function formatBillingDate(value: string | null) {
   return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(new Date(value));
 }
 
+function SettingsSectionIntro({
+  icon: Icon,
+  eyebrow,
+  title,
+  body,
+  detail,
+}: {
+  icon: typeof UserCircle;
+  eyebrow: string;
+  title: string;
+  body: string;
+  detail?: string;
+}) {
+  return (
+    <div className="min-w-0">
+      <div className="flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/20">
+        <Icon className="size-7" />
+      </div>
+      <p className="mt-5 text-sm font-medium uppercase tracking-wide text-primary">{eyebrow}</p>
+      {detail ? <p className="mt-2 truncate text-sm text-muted-foreground">{detail}</p> : null}
+      <h2 className="mt-1 truncate text-2xl font-bold tracking-tight text-foreground">{title}</h2>
+      <p className="mt-3 text-sm leading-6 text-muted-foreground">{body}</p>
+    </div>
+  );
+}
+
+function ProfileSectionIntro({
+  username,
+  displayName,
+  body,
+}: {
+  username: string;
+  displayName: string;
+  body: string;
+}) {
+  return (
+    <div className="min-w-0">
+      <div className="flex items-center gap-4">
+        <div className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/20">
+          <UserCircle className="size-7" />
+        </div>
+        <div className="min-w-0">
+          <p className="truncate text-sm text-muted-foreground">@{username}</p>
+          <h2 className="truncate text-2xl font-bold tracking-tight text-foreground">{displayName}</h2>
+        </div>
+      </div>
+      <p className="mt-5 text-sm leading-6 text-muted-foreground">{body}</p>
+    </div>
+  );
+}
+
 function formatUsageValue(metric: UsageMetric) {
   if (metric.notIncluded) {
     return "Not included";
@@ -169,8 +213,8 @@ function UsageSection({ usage }: { usage: AccountUsageSummary }) {
   const ownedTrips = usage.accountMetrics.find((metric) => metric.id === "owned_trips");
 
   return (
-    <div className="grid gap-6">
-      <div className="max-w-3xl">
+    <div className="grid min-w-0 gap-6">
+      <div className="max-w-3xl min-w-0">
         <p className="text-sm font-medium uppercase tracking-wide text-primary">Usage</p>
         <h2 className="mt-2 text-2xl font-bold tracking-tight">Plan usage</h2>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">
@@ -178,7 +222,7 @@ function UsageSection({ usage }: { usage: AccountUsageSummary }) {
         </p>
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-2">
+      <div className="grid min-w-0 gap-3 lg:grid-cols-2">
         {usage.accountMetrics.map((metric) => (
           <UsageMetricCard key={metric.id} metric={metric} />
         ))}
@@ -195,7 +239,7 @@ function UsageSection({ usage }: { usage: AccountUsageSummary }) {
           <h3 className="text-lg font-semibold text-foreground">Trip structure</h3>
           <p className="mt-1 text-sm leading-6 text-muted-foreground">These limits keep every itinerary readable and editable.</p>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid min-w-0 gap-3 sm:grid-cols-2">
           {usage.structureMetrics.map((metric) => (
             <UsageMetricCard key={metric.id} metric={metric} compact />
           ))}
@@ -208,9 +252,9 @@ function UsageSection({ usage }: { usage: AccountUsageSummary }) {
           <p className="mt-1 text-sm leading-6 text-muted-foreground">Trip Pass limits are tied to the itinerary that was unlocked.</p>
         </div>
         {usage.tripPasses.length ? (
-          <div className="grid gap-3">
+          <div className="grid min-w-0 gap-3">
             {usage.tripPasses.map((tripPass) => (
-              <div key={tripPass.itineraryId} className="rounded-2xl border border-border bg-background/45 p-4">
+              <div key={tripPass.itineraryId} className="min-w-0 rounded-2xl border border-border bg-background/45 p-4">
                 <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
                   <div className="min-w-0">
                     <h4 className="truncate text-base font-semibold text-foreground">{tripPass.title}</h4>
@@ -218,7 +262,7 @@ function UsageSection({ usage }: { usage: AccountUsageSummary }) {
                   </div>
                   <span className="mt-2 w-fit rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary sm:mt-0">Trip Pass</span>
                 </div>
-                <div className="mt-4 grid gap-3 lg:grid-cols-3">
+                <div className="mt-4 grid min-w-0 gap-3 lg:grid-cols-3">
                   {tripPass.metrics.map((metric) => (
                     <UsageMetricCard key={`${tripPass.itineraryId}-${metric.id}`} metric={metric} compact />
                   ))}
@@ -238,7 +282,7 @@ function UsageMetricCard({ metric, compact = false }: { metric: UsageMetric; com
   const percent = getUsagePercent(metric);
 
   return (
-    <div className={cn("rounded-2xl border border-border bg-background/45", compact ? "p-4" : "p-5")}>
+    <div className={cn("min-w-0 rounded-2xl border border-border bg-background/45", compact ? "p-4" : "p-4 sm:p-5")}>
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p className="text-sm font-semibold text-foreground">{metric.label}</p>
@@ -247,8 +291,8 @@ function UsageMetricCard({ metric, compact = false }: { metric: UsageMetric; com
         {metric.period ? <span className="shrink-0 rounded-full border border-border bg-card px-2.5 py-1 text-[11px] font-medium text-muted-foreground">{metric.period}</span> : null}
       </div>
       <div className="mt-4 flex items-end justify-between gap-3">
-        <p className="text-2xl font-bold tracking-tight text-foreground">{formatUsageValue(metric)}</p>
-        {!metric.notIncluded ? <p className="text-xs text-muted-foreground">{percent}% used</p> : null}
+        <p className="min-w-0 break-words text-2xl font-bold tracking-tight text-foreground">{formatUsageValue(metric)}</p>
+        {!metric.notIncluded ? <p className="shrink-0 text-xs text-muted-foreground">{percent}% used</p> : null}
       </div>
       <div className="mt-3 h-2 overflow-hidden rounded-full bg-secondary">
         <div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
@@ -401,14 +445,12 @@ function ProActivePanel() {
 function SecuritySection({ email }: { email?: string | null }) {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]">
-      <div>
-        <div className="flex size-14 items-center justify-center rounded-2xl bg-primary/10 text-primary ring-1 ring-primary/20">
-          <KeyRound className="size-7" />
-        </div>
-        <p className="mt-5 text-sm font-medium uppercase tracking-wide text-primary">Security</p>
-        <h2 className="mt-2 text-2xl font-bold tracking-tight">Reset your password</h2>
-        <p className="mt-3 text-sm leading-6 text-muted-foreground">We will send a secure password reset link to your account email. The link opens a dedicated page to choose a new password.</p>
-      </div>
+      <SettingsSectionIntro
+        icon={KeyRound}
+        eyebrow="Security"
+        title="Reset your password"
+        body="We will send a secure password reset link to your account email. The link opens a dedicated page to choose a new password."
+      />
       <div className="rounded-2xl border border-border bg-background/45 p-4 sm:p-5">
         <div className="mb-4 rounded-xl border border-border bg-card px-3 py-3 text-sm text-muted-foreground">
           <span className="text-foreground">{email}</span>

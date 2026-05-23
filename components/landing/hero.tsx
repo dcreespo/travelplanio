@@ -30,7 +30,7 @@ export function Hero() {
         </h1>
 
         <p className="text-pretty mx-auto mb-10 max-w-2xl text-lg text-muted-foreground sm:text-xl">
-          Create structured day plans with activities, meals, walking times, and map-based routes you can edit before sharing.
+          Create structured day plans with activities, meals, walking times, and map-based routes in minutes.
         </p>
 
         <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">

@@ -75,6 +75,8 @@ import {
 import type { ActivityTransferEstimate } from "@/components/itinerary/types";
 
 const CATEGORY_CHIP_CLASS = "inline-flex items-center rounded-full border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-300";
+const SELECTED_MAP_CARD_CLASS =
+  "fixed inset-x-0 bottom-0 z-[80] max-h-[82dvh] overflow-y-auto rounded-t-3xl border border-white/10 bg-black/92 p-4 text-white shadow-2xl backdrop-blur-xl md:absolute md:bottom-4 md:left-1/2 md:right-auto md:z-20 md:max-h-[72%] md:w-[calc(100%-2rem)] md:max-w-3xl md:-translate-x-1/2 md:rounded-2xl";
 
 function formatDate(date: string | null, fallbackDay: number) {
   if (!date) return `Day ${fallbackDay}`;
@@ -1214,7 +1216,7 @@ function SelectedActivityDetailsCard({
 
   if (isLoading || !details) {
     return (
-      <div className="fixed inset-x-0 bottom-0 z-[80] max-h-[82dvh] overflow-y-auto rounded-t-3xl border border-white/10 bg-black/92 p-4 text-white shadow-2xl backdrop-blur-xl md:absolute md:inset-x-4 md:bottom-4 md:z-20 md:max-h-[72%] md:rounded-2xl">
+      <div className={SELECTED_MAP_CARD_CLASS}>
         <div className="mb-3 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wide text-primary">Trip stop</p>
@@ -1237,7 +1239,7 @@ function SelectedActivityDetailsCard({
   }
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-[80] max-h-[82dvh] overflow-y-auto rounded-t-3xl border border-white/10 bg-black/92 p-4 text-white shadow-2xl backdrop-blur-xl md:absolute md:inset-x-4 md:bottom-4 md:z-20 md:max-h-[72%] md:rounded-2xl">
+    <div className={SELECTED_MAP_CARD_CLASS}>
       <div className="mb-3 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-wide text-primary">Trip stop</p>
@@ -1406,7 +1408,7 @@ function PoiDetailsCard({
 
   if (isLoading && !details) {
     return (
-      <div className="fixed inset-x-0 bottom-0 z-[80] max-h-[82dvh] overflow-y-auto rounded-t-3xl border border-white/10 bg-black/92 p-4 text-white shadow-2xl backdrop-blur-xl md:absolute md:inset-x-4 md:bottom-4 md:z-20 md:max-h-[72%] md:rounded-2xl">
+      <div className={SELECTED_MAP_CARD_CLASS}>
         <div className="mb-3 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-semibold uppercase tracking-wide text-primary">Nearby place</p>
@@ -1428,7 +1430,7 @@ function PoiDetailsCard({
   }
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-[80] max-h-[82dvh] overflow-y-auto rounded-t-3xl border border-white/10 bg-black/92 p-4 text-white shadow-2xl backdrop-blur-xl md:absolute md:inset-x-4 md:bottom-4 md:z-20 md:max-h-[72%] md:rounded-2xl">
+    <div className={SELECTED_MAP_CARD_CLASS}>
       <div className="mb-3 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-wide text-primary">Nearby place</p>
