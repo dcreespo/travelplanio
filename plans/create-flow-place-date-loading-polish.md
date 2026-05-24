@@ -18,7 +18,7 @@ Polish the itinerary creation flow by making Google Places selection explicit an
 
 - [x] Add hidden form fields for the selected place ID and canonical destination label in the authenticated create form.
 - [x] Add equivalent pending-auth fields in the public `/new` flow so selected place data survives the signup/signin modal.
-- [x] Disable `Generate Itinerary` until a Google Places recommendation has been selected.
+- [x] Disable `Generate AI Itinerary` until a Google Places recommendation has been selected.
 - [x] Show a concise inline validation message when the user types but has not selected a recommendation.
 - [x] Extend itinerary generation validation to require a selected `destinationPlaceId`, not just destination text.
 - [x] Add a server-side Google Places validation/details helper so manipulated forms with missing or invalid place IDs are rejected.

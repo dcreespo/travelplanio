@@ -53,6 +53,16 @@ async function resumePendingItinerary(userId: string, formData: FormData): Promi
   redirect(`/app/itineraries/${itineraryId}`);
 }
 
+function getSafePostAuthRedirect(formData: FormData) {
+  const value = String(formData.get("postAuthRedirect") ?? "");
+
+  if (value === "/app?tab=create") {
+    return value;
+  }
+
+  return null;
+}
+
 export async function loginAction(_state: AuthActionState, formData: FormData): Promise<AuthActionState> {
   const input = loginSchema.safeParse({
     email: formData.get("email"),
@@ -77,6 +87,11 @@ export async function loginAction(_state: AuthActionState, formData: FormData): 
     if (resumeState) {
       return resumeState;
     }
+  }
+
+  const postAuthRedirect = getSafePostAuthRedirect(formData);
+  if (postAuthRedirect) {
+    redirect(postAuthRedirect);
   }
 
   redirect("/app");
@@ -117,6 +132,11 @@ export async function signupAction(_state: AuthActionState, formData: FormData):
     if (resumeState) {
       return resumeState;
     }
+  }
+
+  const postAuthRedirect = getSafePostAuthRedirect(formData);
+  if (postAuthRedirect) {
+    redirect(postAuthRedirect);
   }
 
   redirect("/app");

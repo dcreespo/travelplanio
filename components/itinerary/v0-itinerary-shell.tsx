@@ -38,7 +38,8 @@ import type { ItineraryAccessView, ItineraryActivity, ItineraryBillingView, Itin
 import { AccountControls } from "@/components/navigation/account-controls";
 import { PhotoAttribution, PlaceImage } from "@/components/travel/place-image";
 import { Button } from "@/components/ui/button";
-import { startTripPassCheckoutAction } from "@/lib/billing/actions";
+import { startProCheckoutAction, startTripPassCheckoutAction } from "@/lib/billing/actions";
+import { getLimitsForEntitlement } from "@/lib/billing/plans";
 import { formatDestinationLabel } from "@/lib/format/destination";
 import { cn } from "@/lib/utils";
 import {
@@ -274,6 +275,8 @@ type ActiveAiModal =
   | { scope: "day"; dayId: string }
   | { scope: "activity"; activityId: string };
 
+type PremiumPromptContext = "generic" | "day_limit" | "ai_trip_generation" | "ai_edit";
+
 export function V0ItineraryShell({
   itinerary,
   readonly = false,
@@ -303,6 +306,8 @@ export function V0ItineraryShell({
   const isCollaborator = access?.role === "editor";
   const isEditing = canEditContent;
   const [shareOpen, setShareOpen] = useState(false);
+  const [premiumPromptOpen, setPremiumPromptOpen] = useState(false);
+  const [premiumPromptContext, setPremiumPromptContext] = useState<PremiumPromptContext>("generic");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editingTripTitle, setEditingTripTitle] = useState(false);
   const [editingDay, setEditingDay] = useState(false);
@@ -723,6 +728,22 @@ export function V0ItineraryShell({
                     </>
                   ) : null}
 
+                  {!canManageCollaborators && canUnlockTrip ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => {
+                        setPremiumPromptContext("generic");
+                        setPremiumPromptOpen(true);
+                      }}
+                      className="text-muted-foreground hover:bg-primary/10 hover:text-primary focus-visible:bg-primary/10"
+                      aria-label="Unlock collaboration"
+                    >
+                      <Users className="h-4 w-4" />
+                    </Button>
+                  ) : null}
+
                   {canUnlockTrip ? (
                     <form action={startTripPassCheckoutAction}>
                       <input type="hidden" name="itineraryId" value={itinerary.id} />
@@ -768,6 +789,32 @@ export function V0ItineraryShell({
 
               <div>
                 <div className="mb-3 flex items-center gap-2">
+                  {canUnlockTrip ? (
+                    <div className="flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/10 px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-foreground">Unlock this trip</p>
+                        <p className="text-xs leading-5 text-muted-foreground">Use Trip Pass for this saved itinerary only, or choose Pro for multiple trips.</p>
+                      </div>
+                      <div className="flex shrink-0 gap-2">
+                        <form action={startTripPassCheckoutAction}>
+                          <input type="hidden" name="itineraryId" value={itinerary.id} />
+                          <Button type="submit" size="sm" className="bg-primary text-primary-foreground hover:bg-primary/90">
+                            Unlock this trip
+                          </Button>
+                        </form>
+                        <form action={startProCheckoutAction}>
+                          <input type="hidden" name="interval" value="yearly" />
+                          <Button type="submit" size="sm" variant="outline">
+                            Go Pro
+                          </Button>
+                        </form>
+                      </div>
+                    </div>
+                  ) : billing?.entitlementKind === "trip_pass" ? (
+                    <div className="w-full rounded-2xl border border-primary/20 bg-primary/10 px-4 py-3 text-sm font-medium text-primary">
+                      This trip is unlocked with Trip Pass.
+                    </div>
+                  ) : null}
                   {demo ? (
                     <div className="flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/10 px-4 py-3">
                       <div className="flex min-w-0 items-center gap-2">
@@ -884,7 +931,19 @@ export function V0ItineraryShell({
                 {!readonly && isEditing ? (
                   <form action={addDayOptimistically} className="opacity-100 transition-opacity sm:opacity-0 sm:group-hover/days:opacity-100 sm:focus-within:opacity-100">
                     <input type="hidden" name="itineraryId" value={itinerary.id} />
-                    <button type="submit" disabled={!canAddDay} title={canAddDay ? "Add day" : `Maximum ${maxDaysPerTrip} days`} className="flex h-14 shrink-0 items-center rounded-xl border border-dashed border-amber-500/30 bg-amber-500/10 px-4 text-sm font-semibold text-amber-200 transition-colors hover:border-amber-500/60 hover:bg-amber-500/15 hover:text-amber-100 disabled:cursor-not-allowed disabled:opacity-50">
+                    <button
+                      type="submit"
+                      disabled={!canAddDay && !canUnlockTrip}
+                      title={canAddDay ? "Add day" : canUnlockTrip ? "Unlock more days" : `Maximum ${maxDaysPerTrip} days`}
+                      onClick={(event) => {
+                        if (!canAddDay && canUnlockTrip) {
+                          event.preventDefault();
+                          setPremiumPromptContext("day_limit");
+                          setPremiumPromptOpen(true);
+                        }
+                      }}
+                      className="flex h-14 shrink-0 items-center rounded-xl border border-dashed border-amber-500/30 bg-amber-500/10 px-4 text-sm font-semibold text-amber-200 transition-colors hover:border-amber-500/60 hover:bg-amber-500/15 hover:text-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
                       <Plus className="mr-1 inline h-4 w-4" />
                       Add Day {!canAddDay ? <span className="ml-1 text-[10px] uppercase tracking-wide">Max</span> : null}
                     </button>
@@ -1093,6 +1152,11 @@ export function V0ItineraryShell({
           activeDay={activeDay}
           selectedActivity={activeAiModal.scope === "activity" ? sortedDays.flatMap((day) => day.activities).find((activity) => activity.id === activeAiModal.activityId) ?? null : null}
           onClose={() => setActiveAiModal(null)}
+          onPremiumRequired={(context) => {
+            setActiveAiModal(null);
+            setPremiumPromptContext(context);
+            setPremiumPromptOpen(true);
+          }}
           onApplied={() => {
             setActiveAiModal(null);
             setSelectedActivityId(null);
@@ -1103,7 +1167,103 @@ export function V0ItineraryShell({
           }}
         />
       ) : null}
+      {premiumPromptOpen ? (
+        <ItineraryPremiumModal
+          itineraryId={itinerary.id}
+          context={premiumPromptContext}
+          billing={billing}
+          onClose={() => {
+            setPremiumPromptOpen(false);
+            setPremiumPromptContext("generic");
+          }}
+        />
+      ) : null}
     </div>
+  );
+}
+
+function ItineraryPremiumModal({
+  itineraryId,
+  context,
+  billing,
+  onClose,
+}: {
+  itineraryId: string;
+  context: PremiumPromptContext;
+  billing?: ItineraryBillingView;
+  onClose: () => void;
+}) {
+  if (typeof document === "undefined") return null;
+  const entitlementKind = billing?.entitlementKind ?? "free";
+  const isAiLimit = context === "ai_trip_generation" || context === "ai_edit";
+  const showTripPassCard = entitlementKind === "free";
+  const showProCard = entitlementKind !== "pro";
+  const usageLabel = getReachedLimitLabel(context, billing);
+  const title = context === "day_limit" ? "Day limit reached" : context === "ai_trip_generation" ? "AI itinerary limit reached" : context === "ai_edit" ? "AI edit limit reached" : "Unlock this trip";
+  const body =
+    entitlementKind === "pro" && isAiLimit
+      ? `You've used your monthly Pro AI allowance. Your limits reset on ${formatNextMonthlyResetDate()}.`
+      : entitlementKind === "trip_pass" && isAiLimit
+        ? "This Trip Pass AI allowance is fully used for this itinerary. Upgrade to Pro for account-wide monthly AI usage across your trips."
+        : context === "day_limit"
+      ? "This trip has reached the day limit for the current tier. Unlock this trip with Trip Pass or use Pro to plan up to 21 days."
+      : context === "ai_trip_generation"
+      ? "Looks like this AI itinerary quota is fully used. Unlock this trip with Trip Pass or use Pro across your account to keep generating."
+      : context === "ai_edit"
+        ? "Looks like this AI edit quota is fully used. Unlock this trip with Trip Pass or use Pro across your account to keep refining it."
+        : "Collaborative editing and premium AI actions are available with Trip Pass for this saved itinerary or with Pro across your account.";
+
+  return createPortal(
+    <div className="fixed inset-0 z-[120] grid place-items-center bg-background/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Unlock premium planning">
+      <button type="button" className="absolute inset-0 cursor-default" onClick={onClose} aria-label="Close upgrade options" />
+      <div className="relative z-10 w-full max-w-2xl rounded-2xl border border-border bg-card p-5 shadow-2xl">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-primary">{context === "generic" ? "Premium planning" : "AI usage limit"}</p>
+            <h2 className="mt-2 text-2xl font-bold tracking-tight text-foreground">{title}</h2>
+            {usageLabel ? <p className="mt-2 w-fit rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{usageLabel}</p> : null}
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">{body}</p>
+          </div>
+          <Button type="button" variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close">
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+        {showTripPassCard || showProCard ? (
+          <div className={cn("mt-5 grid gap-3", showTripPassCard && showProCard ? "md:grid-cols-2" : "md:grid-cols-1")}>
+            {showTripPassCard ? (
+              <form action={startTripPassCheckoutAction} className="rounded-2xl border border-primary/30 bg-primary/10 p-4">
+                <input type="hidden" name="itineraryId" value={itineraryId} />
+                <h3 className="text-lg font-semibold text-foreground">Trip Pass</h3>
+                <p className="mt-1 text-sm text-muted-foreground">$4.99 one-time for this itinerary, with 5 AI trip generations and 50 AI edits.</p>
+                <Button type="submit" className="mt-4 h-11 w-full bg-primary text-primary-foreground hover:bg-primary/90">
+                  Unlock this trip
+                </Button>
+              </form>
+            ) : null}
+            {showProCard ? (
+              <div className="rounded-2xl border border-border bg-background/45 p-4">
+                <h3 className="text-lg font-semibold text-foreground">Pro</h3>
+                <p className="mt-1 text-sm text-muted-foreground">$39.99/year or $4.99/month across multiple trips.</p>
+                <div className="mt-4 grid gap-2">
+                  <form action={startProCheckoutAction}>
+                    <input type="hidden" name="interval" value="yearly" />
+                    <Button type="submit" className="h-11 w-full">Go Pro yearly</Button>
+                  </form>
+                  <form action={startProCheckoutAction}>
+                    <input type="hidden" name="interval" value="monthly" />
+                    <Button type="submit" variant="outline" className="h-11 w-full">Go Pro monthly</Button>
+                  </form>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        <Button type="button" variant="ghost" className="mt-4 w-full text-muted-foreground" onClick={onClose}>
+          Continue without upgrading
+        </Button>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -1878,12 +2038,57 @@ function ActivityTimelineCard({
   );
 }
 
+function isPremiumLimitError(message: string) {
+  const normalized = message.toLowerCase();
+  return (
+    normalized.includes("ai trip generation limit") ||
+    normalized.includes("ai edit limit") ||
+    normalized.includes("upgrade to pro") ||
+    normalized.includes("unlock this trip with trip pass") ||
+    normalized.includes("premium")
+  );
+}
+
+function getPremiumContextForAiAction(action: string): PremiumPromptContext {
+  return action === "regenerate_trip" || action === "regenerate_trip_current_days" ? "ai_trip_generation" : "ai_edit";
+}
+
+function getReachedLimitLabel(context: PremiumPromptContext, billing?: ItineraryBillingView) {
+  if (context === "generic") return null;
+
+  const entitlementKind = billing?.entitlementKind ?? "free";
+  const limits = getLimitsForEntitlement(entitlementKind);
+  if (context === "day_limit") {
+    return `${limits.maxDaysPerTrip}/${limits.maxDaysPerTrip} days added`;
+  }
+
+  const limit =
+    context === "ai_trip_generation"
+      ? entitlementKind === "trip_pass"
+        ? limits.aiTripsForTrip
+        : limits.aiTripsPerMonth
+      : entitlementKind === "trip_pass"
+        ? limits.aiEditsForTrip
+        : limits.aiEditsPerMonth;
+
+  if (typeof limit !== "number") return null;
+
+  return context === "ai_trip_generation" ? `${limit}/${limit} AI trips generated` : `${limit}/${limit} AI edits used`;
+}
+
+function formatNextMonthlyResetDate() {
+  const now = new Date();
+  const resetDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(resetDate);
+}
+
 function AiActionModal({
   itinerary,
   modal,
   activeDay,
   selectedActivity,
   onClose,
+  onPremiumRequired,
   onApplied,
 }: {
   itinerary: ItineraryViewModel;
@@ -1891,6 +2096,7 @@ function AiActionModal({
   activeDay: ItineraryDay | undefined;
   selectedActivity: ItineraryActivity | null;
   onClose: () => void;
+  onPremiumRequired: (context: PremiumPromptContext) => void;
   onApplied: () => void;
 }) {
   const [run, setRun] = useState<AiEditRunPreview | null>(null);
@@ -1971,7 +2177,12 @@ function AiActionModal({
         setSelectionId(undefined);
       }
     } catch (previewError) {
-      setError(previewError instanceof Error ? previewError.message : "The AI preview could not be generated.");
+      const message = previewError instanceof Error ? previewError.message : "The AI preview could not be generated.";
+      if (isPremiumLimitError(message)) {
+        onPremiumRequired(getPremiumContextForAiAction(action));
+        return;
+      }
+      setError(message);
     } finally {
       setLoadingAction(null);
     }

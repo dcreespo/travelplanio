@@ -6,7 +6,7 @@ export type BillingPlan = (typeof BILLING_PLANS)[number];
 export const ENTITLEMENT_KINDS = ["free", "trip_pass", "pro"] as const;
 export type EntitlementKind = (typeof ENTITLEMENT_KINDS)[number];
 
-export const USAGE_EVENT_TYPES = ["ai_trip_generation", "smart_ai_edit", "full_trip_recreation"] as const;
+export const USAGE_EVENT_TYPES = ["ai_trip_generation", "ai_edit"] as const;
 export type UsageEventType = (typeof USAGE_EVENT_TYPES)[number];
 
 export type PlanLimits = {
@@ -15,11 +15,9 @@ export type PlanLimits = {
   maxDaysPerTrip: number;
   maxActivitiesPerDay: number;
   aiTripsPerMonth?: number;
-  smartAiEditsPerMonth?: number;
-  fullTripRecreationsPerMonth?: number;
+  aiEditsPerMonth?: number;
   aiTripsForTrip?: number;
-  smartAiEditsForTrip?: number;
-  fullTripRecreationsForTrip?: number;
+  aiEditsForTrip?: number;
   readOnlySharing: boolean;
   collaboration: boolean;
 };
@@ -29,8 +27,7 @@ export const FREE_LIMITS: PlanLimits = {
   maxDaysPerTrip: 3,
   maxActivitiesPerDay: MAX_ACTIVITIES_PER_DAY,
   aiTripsPerMonth: 1,
-  smartAiEditsPerMonth: 3,
-  fullTripRecreationsPerMonth: 0,
+  aiEditsPerMonth: 3,
   readOnlySharing: true,
   collaboration: false,
 };
@@ -39,9 +36,8 @@ export const TRIP_PASS_LIMITS: PlanLimits = {
   maxPremiumTrips: 1,
   maxDaysPerTrip: 21,
   maxActivitiesPerDay: MAX_ACTIVITIES_PER_DAY,
-  aiTripsForTrip: 1,
-  smartAiEditsForTrip: 30,
-  fullTripRecreationsForTrip: 1,
+  aiTripsForTrip: 5,
+  aiEditsForTrip: 50,
   readOnlySharing: true,
   collaboration: true,
 };
@@ -51,8 +47,7 @@ export const PRO_LIMITS: PlanLimits = {
   maxDaysPerTrip: 21,
   maxActivitiesPerDay: MAX_ACTIVITIES_PER_DAY,
   aiTripsPerMonth: 10,
-  smartAiEditsPerMonth: 100,
-  fullTripRecreationsPerMonth: 5,
+  aiEditsPerMonth: 100,
   readOnlySharing: true,
   collaboration: true,
 };
@@ -74,17 +69,17 @@ export function getUsageLimitForEvent(limits: PlanLimits, eventType: UsageEventT
     return scopedToTrip ? limits.aiTripsForTrip : limits.aiTripsPerMonth;
   }
 
-  if (eventType === "smart_ai_edit") {
-    return scopedToTrip ? limits.smartAiEditsForTrip : limits.smartAiEditsPerMonth;
+  if (eventType === "ai_edit") {
+    return scopedToTrip ? limits.aiEditsForTrip : limits.aiEditsPerMonth;
   }
 
-  return scopedToTrip ? limits.fullTripRecreationsForTrip : limits.fullTripRecreationsPerMonth;
+  return undefined;
 }
 
 export function classifyAiEditUsage(action: string): UsageEventType {
   if (action === "regenerate_trip") {
-    return "full_trip_recreation";
+    return "ai_trip_generation";
   }
 
-  return "smart_ai_edit";
+  return "ai_edit";
 }

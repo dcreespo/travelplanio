@@ -43,7 +43,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 ## Main Routes and Pages
 
 - `/`: SEO landing page with v0 conversion copy and sign-up calls to action.
-- `/new`: public itinerary creation form for signed-out visitors; signed-in users redirect to `/app/new`.
+- `/new`: public itinerary creation form for signed-out visitors; signed-in users redirect to `/app?tab=create`.
 - `/demo/rome`: public static example itinerary using the real itinerary workspace, static demo data, and optimized local WebP images in `public/demo/rome/`, with no authentication or Supabase writes required.
 - `/login`: plain fallback login dialog for protected redirects and direct visits, including a forgot-password link.
 - `/forgot-password`: password reset request page backed by Supabase Auth reset email.
@@ -53,7 +53,8 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - `/app`: authenticated dashboard with saved itineraries and new generation entry point. It does not expose an Explore tab until public trip exploration has a real implementation.
 - `/app`: authenticated dashboard includes owned trips and private trips shared with the user as editor collaborator, with shared trips visually labeled.
 - `/app/settings`: authenticated account settings page with Profile, Security, Subscription, and Usage sections. The Profile section preserves username and display-name editing, Security sends password reset email, Subscription shows the local billing overview, and Usage shows current plan/quota consumption.
-- `/app/new`: itinerary generation form.
+- `/app?tab=create`: authenticated itinerary generation form inside the dashboard shell for redirects that must open Create directly.
+- `/trip-pass`: public explanation page for the existing-itinerary-only Trip Pass model. It sends users to create a trip or choose an owned trip to unlock; it never starts checkout without an itinerary.
 - `/app/itineraries/[id]`: editable owner itinerary view using the v0 trip layout and existing map implementation.
 - `/api/places/autocomplete`: server-side Google Places autocomplete proxy for destination suggestions.
 - `/api/places/pois`: server-side Google Places nearby/text/details proxy for itinerary map POI discovery and selected POI detail cards.
@@ -126,6 +127,10 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Billing checkout actions lazily create Stripe Customers, create Stripe-hosted Checkout Sessions, and redirect users to Stripe.
 - Billing portal actions create Stripe Customer Portal sessions and redirect users to Stripe.
 - Stripe webhooks update Pro subscription state and Trip Pass unlocks; success URLs only show non-authoritative messages.
+- Trip Pass Checkout metadata includes `type=trip_pass`, `source=existing_itinerary`, `user_id`, and `itinerary_id`.
+- Trip Pass Checkout cannot start without an authenticated owned itinerary ID.
+- The Stripe webhook creates active itinerary-attached Trip Pass rows only after verifying payment and itinerary ownership.
+- Auth modal recovery navigation closes the modal when users move to `/forgot-password`.
 
 ## Map and Place Search Strategy
 

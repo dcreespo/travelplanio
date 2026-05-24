@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { V0AppShell, type TripCardView } from "@/components/app/v0-app-shell";
 import type { ActivityPlaceImage } from "@/components/itinerary/types";
 import { defaultTravelImageSrc } from "@/components/travel/default-travel-image";
-import { getTripEntitlement } from "@/lib/billing/entitlements";
+import { canGenerateAiTrip, getTripEntitlement } from "@/lib/billing/entitlements";
 import { formatDestinationLabel } from "@/lib/format/destination";
 import { NOINDEX_ROBOTS } from "@/lib/seo";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -15,6 +15,10 @@ export const metadata: Metadata = {
   title: "Dashboard",
   description: "Your saved Travelplanio itineraries.",
   robots: NOINDEX_ROBOTS,
+};
+
+type DashboardPageProps = {
+  searchParams: Promise<{ tab?: string }>;
 };
 
 function formatTripDates(startDate: string | null, endDate: string | null) {
@@ -69,7 +73,8 @@ function selectTripHeroImage(
     .find((activity) => (activity.activity_place_images?.length ?? 0) > 0)?.activity_place_images?.[0] ?? null;
 }
 
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: DashboardPageProps) {
+  const resolvedSearchParams = await searchParams;
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
@@ -80,7 +85,7 @@ export default async function DashboardPage() {
   }
 
   const entitlement = await getTripEntitlement(user.id, null, supabase);
-  const [{ data: profile }, { data: ownedItineraries }, { data: collaboratorRows }] = await Promise.all([
+  const [{ data: profile }, { data: ownedItineraries }, { data: collaboratorRows }, { data: activeTripPasses }, aiTripGenerationCheck] = await Promise.all([
     supabase.from("profiles").select("username, display_name").eq("id", user.id).single(),
     supabase
       .from("itineraries")
@@ -88,6 +93,8 @@ export default async function DashboardPage() {
       .eq("owner_id", user.id)
       .order("updated_at", { ascending: false }),
     supabase.from("itinerary_collaborators").select("itinerary_id, role").eq("user_id", user.id),
+    supabase.from("trip_passes").select("itinerary_id").eq("user_id", user.id).eq("status", "active"),
+    canGenerateAiTrip(user.id, null, supabase),
   ]);
 
   const sharedItineraryIds = (collaboratorRows ?? []).map((row) => row.itinerary_id as string);
@@ -102,6 +109,7 @@ export default async function DashboardPage() {
   const sharedTripViews = (sharedItineraries ?? []).filter((itinerary) => !ownedIds.has(itinerary.id)).map((itinerary) => ({ ...itinerary, accessRole: "editor" as const }));
   const itineraries = [...ownedTripViews, ...sharedTripViews].sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
   const itineraryIds = itineraries.map((itinerary) => itinerary.id);
+  const activeTripPassItineraryIds = new Set((activeTripPasses ?? []).map((pass) => pass.itinerary_id as string).filter(Boolean));
   const [{ data: days, error: daysError }, { data: activities, error: activitiesError }] = itineraryIds.length
     ? await Promise.all([
         supabase.from("itinerary_days").select("itinerary_id").in("itinerary_id", itineraryIds),
@@ -135,16 +143,25 @@ export default async function DashboardPage() {
     sharedLabel: itinerary.accessRole === "editor" ? "Shared with you" : undefined,
     canDelete: itinerary.accessRole === "owner",
     canFavorite: itinerary.accessRole === "owner",
+    tripPassActive: activeTripPassItineraryIds.has(itinerary.id),
+    canUnlockWithTripPass: itinerary.accessRole === "owner" && entitlement.kind !== "pro" && !activeTripPassItineraryIds.has(itinerary.id),
+    canCollaborate: itinerary.accessRole === "owner" && (entitlement.kind === "pro" || activeTripPassItineraryIds.has(itinerary.id)),
   }));
 
   return (
     <V0AppShell
       trips={trips}
       profile={profile ? { ...profile, email: user.email } : { email: user.email }}
+      initialTab={resolvedSearchParams.tab === "create" ? "create" : "trips"}
       maxDaysPerTrip={entitlement.limits.maxDaysPerTrip}
       maxOwnedTrips={entitlement.kind === "pro" ? entitlement.limits.maxPremiumTrips : entitlement.limits.maxTrips}
       ownedTripCount={(ownedItineraries ?? []).length}
       isPro={entitlement.kind === "pro"}
+      aiTripGenerationQuota={{
+        allowed: aiTripGenerationCheck.allowed,
+        used: aiTripGenerationCheck.used,
+        limit: aiTripGenerationCheck.limit,
+      }}
     />
   );
 }

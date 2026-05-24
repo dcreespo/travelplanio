@@ -27,10 +27,13 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 - AI output is structured JSON and must pass validation before persistence.
 - Users can save generated itineraries.
 - Users can add Google Place-backed activities, delete activities, and reorder activities within days. Activity details are provider-backed and not manually edited in the first version.
-- Free supports up to 5 basic trips, 3 days/trip, 1 AI trip/month, 3 smart AI edits/month, private saved trip workspaces, no collaboration, and no full trip recreation.
-- Trip Pass costs $4.99 one-time and unlocks one specific itinerary for up to 21 days, 1 AI trip generation, 30 smart AI edits, collaboration, and 1 full trip recreation.
-- Pro costs $39.99/year or $4.99/month and unlocks up to 20 premium trips, 21 days/trip, 10 AI trips/month, 100 smart AI edits/month, collaboration, and 5 full trip recreations/month.
+- Free supports up to 5 basic trips, 3 days/trip, 1 AI trip/month, 3 AI edits/month, private saved trip workspaces, and no collaboration.
+- Trip Pass costs $4.99 one-time and unlocks one existing owned itinerary for up to 21 days, 5 AI trip generations for that itinerary, 50 AI edits for that itinerary, and collaboration on that itinerary.
+- Trip Pass is never a prepaid credit and cannot be bought before a trip exists. It is attached to one `itinerary_id` after successful Stripe checkout and webhook processing.
+- Users can unlock an existing owned itinerary with Trip Pass from the itinerary page, dashboard trip actions, or premium limit prompts.
+- Pro costs $39.99/year or $4.99/month and unlocks up to 20 premium trips, 21 days/trip, 10 AI trip generations/month, 100 AI edits/month, and collaboration account-wide.
 - All tiers support up to 12 activities/stops per day.
+- If AI trip generation is unavailable because of usage limits, users can create a blank itinerary canvas and add days/stops manually within their plan limits.
 - Owners can invite existing Travelplanio users as editor collaborators on a saved itinerary.
 - Editor collaborators can view shared trips from their own account and edit itinerary content where editing features already exist.
 - Collaborators cannot delete the trip, remove the owner, manage collaborators, or manage billing/entitlements.
@@ -81,6 +84,8 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 - Users can edit itineraries they own or itineraries where they are authenticated editor collaborators.
 - Collaboration requires Pro or an active Trip Pass for the itinerary.
 - Paid access is granted from verified Stripe webhook events, not from success URLs.
+- Trip Pass access is not granted by visiting a checkout success URL. Webhooks create active Trip Pass rows only for existing owned itineraries.
+- Trip Pass itineraries cannot change destination because the unlock is tied to the saved trip and destination, not to a transferable trip slot.
 - Stripe Customers are created lazily when checkout or billing management starts, not on signup.
 - Public read-only user itinerary sharing is out of scope for MVP; collaboration is private and authenticated.
 - Collaboration invites only target existing Travelplanio users.

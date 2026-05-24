@@ -10,10 +10,12 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Users select optional start and end dates through a styled Travelplanio calendar picker instead of browser-native date inputs, with a mobile bottom-sheet presentation on small screens.
 - Users see a full-screen itinerary-generation overlay while authenticated generation is in progress.
 - Users receive a day-by-day itinerary for one destination.
+- Users can create a blank itinerary canvas when they cannot or do not want to use AI generation. Blank itineraries create the trip and day structure without activities and do not record AI usage.
 - Users without dates receive a one-day itinerary by default.
 - Users with dates receive one itinerary day per calendar day in the selected range.
 - Each generated day includes two morning activities, one lunch place, two afternoon activities, and one dinner place.
 - Users can save generated itineraries to their account.
+- Trip Pass can only unlock an existing saved itinerary. It is not used to create a future premium trip.
 - Users can favorite and unfavorite saved itineraries from the dashboard with optimistic feedback.
 - Users can delete saved itineraries from the dashboard with optimistic removal after confirmation.
 - Users can favorite and unfavorite a saved itinerary from the owner trip-detail view with optimistic feedback.
@@ -28,6 +30,7 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Users can use permitted AI title tools to generate title suggestions from the current trip and explicitly apply one suggestion.
 - Users can use permitted AI trip tools to preview a full-trip regeneration before explicitly applying it.
 - When the date-derived original day count and current itinerary day count differ, full-trip AI regeneration asks whether to regenerate with the original day count or the current day-tab count.
+- Full-trip AI regeneration consumes AI trip generation usage.
 - Users can edit day title, summary, and date.
 - Users can use permitted AI day tools on the selected day to preview regenerating the day, making it more relaxed, making it more packed, or reducing walking where route data makes that feasible.
 - Users can add days within their plan limit: 3 days on Free and 21 days on Trip Pass or Pro.
@@ -116,7 +119,10 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Contextual owner-only controls are hidden on collaborator pages.
 - Collaborator pages show editor controls only where editor access is allowed.
 - Server actions enforce owner or editor access for content edits, owner-only access for trip deletion/collaborator management, plan-specific max days, min 1 day, and max 12 activities per day.
-- Server actions enforce Trip Pass and Pro entitlements for collaboration, smart AI edits, and full trip recreation.
+- Server actions enforce Trip Pass and Pro entitlements for collaboration, AI edits, and AI trip generation usage.
+- Premium limit states surface upgrade choices with Trip Pass, Pro, and a visible continue-without-upgrading option. Closing or continuing without upgrading does not run the premium action.
+- Premium limit states only offer Trip Pass checkout when an existing itinerary ID is available. Creation-time limits without an itinerary offer Pro or continuing within Free limits.
+- Active Trip Pass itineraries cannot change destination; users must create a new trip for a different city.
 - Activity add server actions validate selected Google Places IDs server-side, ensure selected places are near the trip destination, and do not persist arbitrary free-text places as mapped activities.
 - AI edit apply actions validate owner or editor access server-side, pass through an owner/trip entitlement boundary, preserve day/activity membership constraints, and recompute affected transfer estimates when places, order, or durations change.
 - Transfer estimates are stored separately from activity rows because they depend on consecutive stop pairs and ordering.

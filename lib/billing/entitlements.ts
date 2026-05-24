@@ -12,6 +12,16 @@ export type UserBillingState = {
   currentPeriodEnd: string | null;
 };
 
+export type TripPassRecord = {
+  id: string;
+  userId: string;
+  itineraryId: string;
+  status: "active" | "refunded" | "revoked";
+  purchaseSource: "existing_itinerary" | null;
+  purchasedAt: string | null;
+  activatedAt: string | null;
+};
+
 export type EntitlementState = {
   kind: EntitlementKind;
   limits: PlanLimits;
@@ -77,6 +87,43 @@ export async function hasTripPass(userId: string, itineraryId: string, supabase?
   }
 
   return Boolean(data);
+}
+
+function mapTripPassRecord(row: {
+  id: string;
+  user_id: string;
+  itinerary_id: string;
+  status: string;
+  purchase_source: string | null;
+  purchased_at: string | null;
+  activated_at: string | null;
+}): TripPassRecord {
+  return {
+    id: row.id,
+    userId: row.user_id,
+    itineraryId: row.itinerary_id,
+    status: row.status as TripPassRecord["status"],
+    purchaseSource: row.purchase_source as TripPassRecord["purchaseSource"],
+    purchasedAt: row.purchased_at,
+    activatedAt: row.activated_at,
+  };
+}
+
+export async function getTripPassForItinerary(userId: string, itineraryId: string, supabase?: SupabaseServerClient): Promise<TripPassRecord | null> {
+  const client = await getClient(supabase);
+  const { data, error } = await client
+    .from("trip_passes")
+    .select("id, user_id, itinerary_id, status, purchase_source, purchased_at, activated_at")
+    .eq("user_id", userId)
+    .eq("itinerary_id", itineraryId)
+    .eq("status", "active")
+    .maybeSingle();
+
+  if (error && error.code !== "42P01") {
+    throw new Error(error.message);
+  }
+
+  return data ? mapTripPassRecord(data) : null;
 }
 
 export async function getTripEntitlement(userId: string, itineraryId?: string | null, supabase?: SupabaseServerClient): Promise<EntitlementState> {
@@ -243,9 +290,7 @@ export async function canUseUsageEvent(userId: string, eventType: UsageEventType
     const reason =
       eventType === "ai_trip_generation"
         ? "You have reached your AI trip generation limit."
-        : eventType === "smart_ai_edit"
-          ? "You have reached your smart AI edit limit."
-          : "You have reached your full trip recreation limit.";
+        : "You have reached your AI edit limit.";
     return { allowed: false, reason, limit, used, entitlement };
   }
 
@@ -256,12 +301,8 @@ export function canGenerateAiTrip(userId: string, itineraryId?: string | null, s
   return canUseUsageEvent(userId, "ai_trip_generation", itineraryId, supabase);
 }
 
-export function canUseSmartAiEdit(userId: string, itineraryId?: string | null, supabase?: SupabaseServerClient) {
-  return canUseUsageEvent(userId, "smart_ai_edit", itineraryId, supabase);
-}
-
-export function canUseFullTripRecreation(userId: string, itineraryId?: string | null, supabase?: SupabaseServerClient) {
-  return canUseUsageEvent(userId, "full_trip_recreation", itineraryId, supabase);
+export function canUseAiEdit(userId: string, itineraryId?: string | null, supabase?: SupabaseServerClient) {
+  return canUseUsageEvent(userId, "ai_edit", itineraryId, supabase);
 }
 
 export async function canUseCollaboration(userId: string, itineraryId: string, supabase?: SupabaseServerClient): Promise<LimitCheckResult> {

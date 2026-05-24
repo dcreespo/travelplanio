@@ -7,7 +7,7 @@ import { generateObject } from "ai";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
-import { assertLimitAllowed, canUseFullTripRecreation, canUseSmartAiEdit } from "@/lib/billing/entitlements";
+import { assertLimitAllowed, canGenerateAiTrip, canUseAiEdit } from "@/lib/billing/entitlements";
 import { classifyAiEditUsage } from "@/lib/billing/plans";
 import { recordUsageEvent } from "@/lib/billing/usage";
 import {
@@ -448,10 +448,10 @@ async function assertCanUseAiEdit(context: OwnedContext, action: AiEditAction) {
   const billingUserId = context.itinerary.owner_id ?? context.userId;
   const usageEvent = classifyAiEditUsage(action);
 
-  if (usageEvent === "full_trip_recreation") {
-    await assertLimitAllowed(canUseFullTripRecreation(billingUserId, context.itinerary.id, context.supabase));
+  if (usageEvent === "ai_trip_generation") {
+    await assertLimitAllowed(canGenerateAiTrip(billingUserId, context.itinerary.id, context.supabase));
   } else {
-    await assertLimitAllowed(canUseSmartAiEdit(billingUserId, context.itinerary.id, context.supabase));
+    await assertLimitAllowed(canUseAiEdit(billingUserId, context.itinerary.id, context.supabase));
   }
 }
 

@@ -18,11 +18,13 @@ type AuthFormProps = {
     startDate: string;
     endDate: string;
   } | null;
+  postAuthRedirect?: string | null;
+  onNavigateAway?: () => void;
 };
 
 const initialState: AuthActionState = {};
 
-export function AuthForm({ action, mode, pendingItinerary }: AuthFormProps) {
+export function AuthForm({ action, mode, pendingItinerary, postAuthRedirect, onNavigateAway }: AuthFormProps) {
   const [state, formAction, pending] = useActionState(action, initialState);
   const isSignup = mode === "signup";
   const dictionary = getDictionary("en");
@@ -40,6 +42,7 @@ export function AuthForm({ action, mode, pendingItinerary }: AuthFormProps) {
             <input type="hidden" name="pendingEndDate" value={pendingItinerary.endDate} />
           </>
         ) : null}
+        {postAuthRedirect ? <input type="hidden" name="postAuthRedirect" value={postAuthRedirect} /> : null}
         {isSignup ? (
           <>
             <label className="grid gap-2 text-sm font-medium text-foreground">
@@ -62,7 +65,7 @@ export function AuthForm({ action, mode, pendingItinerary }: AuthFormProps) {
         </label>
         {!isSignup ? (
           <div className="-mt-2 text-right">
-            <Link href="/forgot-password" className="text-sm font-medium text-primary underline-offset-4 hover:underline">
+            <Link href="/forgot-password" className="text-sm font-medium text-primary underline-offset-4 hover:underline" onClick={onNavigateAway}>
               Forgot password?
             </Link>
           </div>

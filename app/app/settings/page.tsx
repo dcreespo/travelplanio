@@ -48,7 +48,11 @@ export default async function AccountSettingsPage({ searchParams }: SettingsPage
   const { section } = await searchParams;
   const activeSection = sections.some((item) => item.id === section) ? section! : "profile";
   const { data: profile } = await supabase.from("profiles").select("username, display_name, created_at").eq("id", user.id).single();
-  const [billingState, entitlement, usageSummary] = await Promise.all([getUserBillingState(user.id, supabase), getTripEntitlement(user.id, null, supabase), getAccountUsageSummary(user.id, supabase)]);
+  const [billingState, entitlement, usageSummary] = await Promise.all([
+    getUserBillingState(user.id, supabase),
+    getTripEntitlement(user.id, null, supabase),
+    getAccountUsageSummary(user.id, supabase),
+  ]);
   const copy = getDictionary("en").app;
   const username = profile?.username ?? copy.traveler.toLowerCase();
   const displayName = profile?.display_name ?? copy.traveler;
@@ -356,7 +360,7 @@ function BillingSection({
         </div>
         <div>
           <h3 className="text-sm font-semibold text-foreground">Trip Passes are itinerary-specific</h3>
-          <p className="mt-1 text-sm leading-6 text-muted-foreground">Use Trip Pass from an owned itinerary when you only want premium access for one trip.</p>
+          <p className="mt-1 text-sm leading-6 text-muted-foreground">Pro is account-wide. Trip Pass unlocks one saved itinerary and can be bought from an owned trip page or dashboard menu.</p>
         </div>
       </div>
     </div>
@@ -388,7 +392,7 @@ function UpgradeOptions() {
           </div>
         </div>
         <ul className="mt-4 grid gap-2 text-sm text-muted-foreground">
-          {["20 premium trips", "10 AI trips/month", "Collaboration included"].map((item) => (
+          {["20 premium trips", "10 AI trip generations/month", "Collaboration included"].map((item) => (
             <li key={item} className="flex items-center gap-2">
               <CheckCircle2 className="size-4 text-primary" />
               {item}

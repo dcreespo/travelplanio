@@ -33,6 +33,7 @@ Travelplanio stores user profiles and itineraries in Supabase Postgres, with Sup
 - Users can add Google Places POIs from the owner itinerary map to owned itinerary days, with the same ownership and max 12 activities/day enforcement as manual activity creation.
 - Users can unlock Pro account-wide billing through Stripe-hosted Checkout.
 - Users can unlock Trip Pass for one owned itinerary through Stripe-hosted Checkout.
+- Users can start existing-itinerary Trip Pass checkout from the itinerary page or from the dashboard trip-card overflow menu.
 - Users can open Stripe-hosted Customer Portal from Account settings to manage payment methods, invoices, cancellation, and subscriptions.
 - Public read-only user itinerary sharing is not part of the MVP; itinerary access is limited to owners and authenticated editor collaborators.
 - Signed-in users can open an avatar account menu with identity, Dashboard, Account settings, Subscription, and Sign out.
@@ -54,8 +55,8 @@ Travelplanio stores user profiles and itineraries in Supabase Postgres, with Sup
 - `activity_transfer_estimates`: cached Google route estimates between consecutive activities for an itinerary day.
 - `ai_generations`: optional audit records for generation status, model, prompt version, validation errors, and itinerary linkage.
 - `user_billing`: local billing state keyed by user, including Stripe customer/subscription IDs, plan, subscription status, and current period end.
-- `trip_passes`: one-time paid itinerary unlocks scoped to one owner and one itinerary.
-- `usage_events`: usage ledger for AI trip generation, smart AI edits, and full trip recreation.
+- `trip_passes`: one-time paid itinerary unlocks attached directly to one owned itinerary.
+- `usage_events`: usage ledger for AI trip generation and AI edits.
 
 ## Recommended Tables
 
@@ -180,8 +181,9 @@ itinerary_collaborators (
 - Favorite and delete controls on dashboard and owner trip-detail views are backed by server actions and use optimistic UI updates so the interface does not wait on the network before reflecting the requested change.
 - Subscription and Security controls inside Account settings are backed by real billing and password reset flows.
 - Usage controls inside Account settings read existing itinerary, Trip Pass, and usage ledger data server-side; they do not create a separate quota store.
-- Usage displays owned trips, monthly AI trip generations, monthly smart AI edits, monthly full trip recreations, longest owned trip day count, busiest day activity count, and active Trip Pass usage scoped to each unlocked itinerary.
+- Usage displays owned trips, monthly AI trip generations, monthly AI edits, longest owned trip day count, busiest day activity count, and active Trip Pass usage scoped to each unlocked itinerary.
 - Notification and Help Center controls are intentionally omitted from MVP account settings.
+- Account settings explains that Trip Pass is itinerary-specific, lists only active itinerary-attached Trip Passes when present, and keeps Trip Pass separate from the account-wide Pro plan.
 
 ## Related Specs
 

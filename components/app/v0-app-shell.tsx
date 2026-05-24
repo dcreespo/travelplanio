@@ -7,6 +7,8 @@ import {
   Calendar,
   ChevronRight,
   Clock,
+  CreditCard,
+  FilePlus2,
   Globe,
   Heart,
   MoreHorizontal,
@@ -15,6 +17,7 @@ import {
   Sparkles,
   Trash2,
   Users,
+  X,
 } from "lucide-react";
 
 import { DatePickerField } from "@/components/app/date-picker-field";
@@ -25,7 +28,8 @@ import { AccountControls } from "@/components/navigation/account-controls";
 import { PhotoAttribution, PlaceImage } from "@/components/travel/place-image";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { generateItineraryAction, type GenerateItineraryState } from "@/lib/itinerary/actions";
+import { startProCheckoutAction, startTripPassCheckoutAction } from "@/lib/billing/actions";
+import { createBlankItineraryAction, generateItineraryAction, type GenerateItineraryState } from "@/lib/itinerary/actions";
 import { deleteItineraryAction, toggleItineraryFavoriteAction } from "@/lib/itinerary/mutations";
 
 export type TripCardView = {
@@ -50,6 +54,9 @@ export type TripCardView = {
   sharedLabel?: string;
   canDelete?: boolean;
   canFavorite?: boolean;
+  canUnlockWithTripPass?: boolean;
+  canCollaborate?: boolean;
+  tripPassActive?: boolean;
 };
 
 type ProfileView = {
@@ -72,6 +79,7 @@ export function V0AppShell({
   maxOwnedTrips,
   ownedTripCount,
   isPro = false,
+  aiTripGenerationQuota,
 }: {
   trips: TripCardView[];
   profile: ProfileView | null;
@@ -80,6 +88,7 @@ export function V0AppShell({
   maxOwnedTrips?: number;
   ownedTripCount?: number;
   isPro?: boolean;
+  aiTripGenerationQuota?: { allowed: boolean; used?: number; limit?: number };
 }) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<TabType>(initialTab);
@@ -92,7 +101,11 @@ export function V0AppShell({
   const [showDestinationError, setShowDestinationError] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [collaborateTripId, setCollaborateTripId] = useState<string | null>(null);
+  const [collaborationPaywallTripId, setCollaborationPaywallTripId] = useState<string | null>(null);
   const [generationState, generateAction, isGenerating] = useActionState(generateItineraryAction, initialGenerationState);
+  const [blankState, createBlankAction, isCreatingBlank] = useActionState(createBlankItineraryAction, initialGenerationState);
+  const [dismissedPaywallReason, setDismissedPaywallReason] = useState<GenerateItineraryState["paywallReason"] | null>(null);
+  const [localPaywallReason, setLocalPaywallReason] = useState<GenerateItineraryState["paywallReason"] | null>(null);
   const [optimisticTrips, addOptimisticTripAction] = useOptimistic(trips, (currentTrips, action: OptimisticTripAction) => {
     if (action.type === "favorite") {
       return currentTrips.map((trip) => (trip.id === action.itineraryId ? { ...trip, isFavorite: action.isFavorite } : trip));
@@ -112,32 +125,27 @@ export function V0AppShell({
   );
   const ownedTripsUsed = ownedTripCount ?? optimisticTrips.filter((trip) => trip.accessRole !== "editor").length;
   const canCreateMoreTrips = typeof maxOwnedTrips !== "number" || ownedTripsUsed < maxOwnedTrips;
+  const creationState = generationState.error ? generationState : blankState;
+  const isSubmittingCreate = isGenerating || isCreatingBlank;
+  const paywallReason = generationState.paywallReason ?? blankState.paywallReason ?? null;
+  const visiblePaywallReason = localPaywallReason ?? (paywallReason && dismissedPaywallReason !== paywallReason ? paywallReason : null);
+
+  function navigateToTab(tab: TabType) {
+    setActiveTab(tab);
+    if (tab === "trips" && typeof window !== "undefined" && window.location.pathname === "/app" && window.location.search) {
+      window.history.replaceState(null, "", "/app");
+    }
+  }
 
   function getDayCount() {
     if (!startDate || !endDate) return 1;
     const diff = Math.ceil((new Date(endDate).getTime() - new Date(startDate).getTime()) / (1000 * 60 * 60 * 24));
-    return Math.max(1, Math.min(diff + 1, maxDaysPerTrip));
+    return Math.max(1, diff + 1);
   }
 
   const dayCount = getDayCount();
-  const maxEndDate = startDate
-    ? (() => {
-        const capped = new Date(startDate);
-        capped.setDate(capped.getDate() + maxDaysPerTrip - 1);
-        return capped.toISOString().split("T")[0];
-      })()
-    : undefined;
 
   function handleEndDateChange(val: string) {
-    if (startDate) {
-      const diff = Math.ceil((new Date(val).getTime() - new Date(startDate).getTime()) / (1000 * 60 * 60 * 24));
-      if (diff + 1 > maxDaysPerTrip) {
-        const capped = new Date(startDate);
-        capped.setDate(capped.getDate() + maxDaysPerTrip - 1);
-        setEndDate(capped.toISOString().split("T")[0]);
-        return;
-      }
-    }
     setEndDate(val);
   }
 
@@ -163,7 +171,7 @@ export function V0AppShell({
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => navigateToTab(tab.id)}
                   className={`flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-all duration-200 ${
                     activeTab === tab.id ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-secondary hover:text-foreground"
                   }`}
@@ -185,10 +193,10 @@ export function V0AppShell({
             { id: "trips" as TabType, label: "My Trips", icon: Globe },
             { id: "create" as TabType, label: "Create", icon: Plus },
           ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => navigateToTab(tab.id)}
               className={`flex items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm font-medium transition-all ${
                 activeTab === tab.id ? "bg-primary text-primary-foreground" : "bg-secondary/50 text-muted-foreground"
               }`}
@@ -303,21 +311,36 @@ export function V0AppShell({
                           }}
                           aria-label="Close trip actions"
                         />
-                        <div className="animate-in fade-in slide-in-from-top-2 absolute left-0 top-full z-50 mt-1 w-44 overflow-hidden rounded-xl border border-border bg-card shadow-xl duration-200">
+                        <div className="animate-in fade-in slide-in-from-top-2 absolute left-0 top-full z-50 mt-1 w-56 overflow-hidden rounded-xl border border-border bg-card shadow-xl duration-200">
                           {itinerary.accessRole === "owner" ? (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setShowDropdown(null);
-                                setConfirmDeleteId(null);
-                                setCollaborateTripId(itinerary.id);
-                              }}
-                              className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-foreground transition-colors hover:bg-secondary"
-                            >
-                              <Users className="h-4 w-4" />
-                              Collaborate
-                            </button>
+                            <>
+                              {itinerary.canUnlockWithTripPass ? (
+                                <form action={startTripPassCheckoutAction} onClick={(e) => e.stopPropagation()}>
+                                  <input type="hidden" name="itineraryId" value={itinerary.id} />
+                                  <button type="submit" className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2.5 text-sm text-foreground transition-colors hover:bg-secondary">
+                                    <CreditCard className="h-4 w-4 shrink-0" />
+                                    <span>Unlock with Trip Pass</span>
+                                  </button>
+                                </form>
+                              ) : null}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setShowDropdown(null);
+                                  setConfirmDeleteId(null);
+                                  if (itinerary.canCollaborate) {
+                                    setCollaborateTripId(itinerary.id);
+                                  } else {
+                                    setCollaborationPaywallTripId(itinerary.id);
+                                  }
+                                }}
+                                className="flex w-full items-center gap-2 whitespace-nowrap px-4 py-2.5 text-sm text-foreground transition-colors hover:bg-secondary"
+                              >
+                                <Users className="h-4 w-4 shrink-0" />
+                                <span>Collaborate</span>
+                              </button>
+                            </>
                           ) : null}
                           {itinerary.canDelete !== false && confirmDeleteId === itinerary.id ? (
                             <form
@@ -392,15 +415,35 @@ export function V0AppShell({
             <form
               action={generateAction}
               onSubmit={(event) => {
+                setDismissedPaywallReason(null);
+                const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLElement | null;
+                const createMode = submitter?.dataset.createMode;
+
                 if (!selectedDestination) {
                   event.preventDefault();
                   setShowDestinationError(true);
+                  return;
+                }
+
+                if (createMode === "blank") {
+                  return;
+                }
+
+                if (aiTripGenerationQuota && !aiTripGenerationQuota.allowed) {
+                  event.preventDefault();
+                  setLocalPaywallReason("ai_trip_generation_limit");
+                  return;
+                }
+
+                if (dayCount > maxDaysPerTrip) {
+                  event.preventDefault();
+                  setLocalPaywallReason("trip_length_limit");
                 }
               }}
               className="space-y-6 rounded-2xl border border-border bg-card p-6"
             >
               <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground">Where do you want to go?</label>
+                <label className="text-sm font-medium text-foreground">Which city are you visiting?</label>
                 <div className="relative">
                   <DestinationAutocomplete
                     name="destination"
@@ -449,7 +492,7 @@ export function V0AppShell({
                     End Date <span className="font-normal text-muted-foreground">(optional)</span>
                   </label>
                   <div className="relative">
-                    <DatePickerField name="endDate" value={endDate} min={startDate || new Date().toISOString().split("T")[0]} max={maxEndDate} onChange={handleEndDateChange} placeholder="Select end date" label="Select end date" rangeStart={startDate} rangeEnd={endDate} />
+                    <DatePickerField name="endDate" value={endDate} min={startDate || new Date().toISOString().split("T")[0]} onChange={handleEndDateChange} placeholder="Select end date" label="Select end date" rangeStart={startDate} rangeEnd={endDate} />
                   </div>
                 </div>
               </div>
@@ -459,33 +502,176 @@ export function V0AppShell({
                 <p className="text-sm text-foreground">
                   {startDate && endDate ? (
                     <>
-                      Your trip will be <span className="font-semibold text-primary">{dayCount} day{dayCount > 1 ? "s" : ""}</span>
-                      {dayCount === maxDaysPerTrip ? <span className="text-muted-foreground"> (maximum)</span> : null}
+                      Your trip will be <span className="font-semibold text-primary">{dayCount} day{dayCount > 1 ? "s" : ""}</span>.
+                      <span className="text-muted-foreground"> AI generation max is {maxDaysPerTrip} days.</span>
                     </>
                   ) : (
                     <>
-                      No dates set - a <span className="font-semibold text-primary">1-day</span> itinerary will be generated. Max is <span className="font-semibold text-primary">{maxDaysPerTrip} days</span>.
+                      No dates set - a <span className="font-semibold text-primary">1-day</span> itinerary will be created. AI generation max is <span className="font-semibold text-primary">{maxDaysPerTrip} days</span>.
                     </>
                   )}
                 </p>
               </div>
 
-              {generationState.error ? <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{generationState.error}</p> : null}
+              {creationState.error && !paywallReason ? <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{creationState.error}</p> : null}
 
               <Button
+                data-create-mode="ai"
                 className="group h-12 w-full bg-primary text-primary-foreground transition-all duration-300 hover:bg-primary/90 disabled:opacity-50"
-                disabled={isGenerating}
-                aria-disabled={!selectedDestination || isGenerating}
+                disabled={isSubmittingCreate}
+                aria-disabled={!selectedDestination || isSubmittingCreate}
               >
                 <Sparkles className="mr-2 h-5 w-5 transition-transform duration-300 group-hover:rotate-12" />
-                {isGenerating ? "Generating..." : "Generate Itinerary"}
+                {isGenerating ? "Generating..." : "Generate AI Itinerary"}
                 <ChevronRight className="ml-2 h-5 w-5 transition-transform duration-300 group-hover:translate-x-1" />
+              </Button>
+              <Button
+                type="submit"
+                formAction={createBlankAction}
+                data-create-mode="blank"
+                variant="outline"
+                className="h-12 w-full border-primary/30 bg-background/35 hover:bg-primary/10"
+                disabled={isSubmittingCreate}
+              >
+                <FilePlus2 className="mr-2 h-5 w-5" />
+                {isCreatingBlank ? "Creating blank trip..." : "Start with a blank itinerary"}
               </Button>
             </form>
           </div>
         ) : null}
       </main>
       {collaborateTripId ? <CollaborationModal itineraryId={collaborateTripId} onClose={() => setCollaborateTripId(null)} /> : null}
+      {collaborationPaywallTripId ? <DashboardTripPassPaywallModal itineraryId={collaborationPaywallTripId} onClose={() => setCollaborationPaywallTripId(null)} /> : null}
+      {visiblePaywallReason ? (
+        <PremiumPaywallModal
+          reason={visiblePaywallReason}
+          used={visiblePaywallReason === "ai_trip_generation_limit" ? aiTripGenerationQuota?.used ?? generationState.used : generationState.used ?? blankState.used}
+          limit={visiblePaywallReason === "ai_trip_generation_limit" ? aiTripGenerationQuota?.limit ?? generationState.limit : generationState.limit ?? blankState.limit}
+          onClose={() => {
+            setLocalPaywallReason(null);
+            setDismissedPaywallReason(visiblePaywallReason);
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function DashboardTripPassPaywallModal({ itineraryId, onClose }: { itineraryId: string; onClose: () => void }) {
+  return (
+    <div className="fixed inset-0 z-[120] grid place-items-center bg-background/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Unlock collaboration">
+      <button type="button" className="absolute inset-0 cursor-default" onClick={onClose} aria-label="Close upgrade options" />
+      <div className="relative z-10 w-full max-w-2xl rounded-2xl border border-border bg-card p-5 shadow-2xl">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-primary">Private collaboration</p>
+            <h2 className="mt-2 text-2xl font-bold tracking-tight text-foreground">Unlock collaboration</h2>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">Collaborative editing is available with Trip Pass for this saved itinerary or with Pro across your account.</p>
+          </div>
+          <Button type="button" variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close">
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+        <div className="mt-5 grid gap-3 md:grid-cols-2">
+          <form action={startTripPassCheckoutAction} className="rounded-2xl border border-primary/30 bg-primary/10 p-4">
+            <input type="hidden" name="itineraryId" value={itineraryId} />
+            <h3 className="text-lg font-semibold text-foreground">Trip Pass</h3>
+            <p className="mt-1 text-sm text-muted-foreground">$4.99 one-time for this itinerary, including collaboration.</p>
+            <Button type="submit" className="mt-4 h-11 w-full bg-primary text-primary-foreground hover:bg-primary/90">
+              Unlock this trip
+            </Button>
+          </form>
+          <div className="rounded-2xl border border-border bg-background/45 p-4">
+            <h3 className="text-lg font-semibold text-foreground">Pro</h3>
+            <p className="mt-1 text-sm text-muted-foreground">$39.99/year or $4.99/month for account-wide collaboration and premium limits.</p>
+            <div className="mt-4 grid gap-2">
+              <form action={startProCheckoutAction}>
+                <input type="hidden" name="interval" value="yearly" />
+                <Button type="submit" className="h-11 w-full">Go Pro yearly</Button>
+              </form>
+              <form action={startProCheckoutAction}>
+                <input type="hidden" name="interval" value="monthly" />
+                <Button type="submit" variant="outline" className="h-11 w-full">Go Pro monthly</Button>
+              </form>
+            </div>
+          </div>
+        </div>
+        <Button type="button" variant="ghost" className="mt-4 w-full text-muted-foreground" onClick={onClose}>
+          Continue without upgrading
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function PremiumPaywallModal({
+  reason,
+  used,
+  limit,
+  onClose,
+}: {
+  reason: NonNullable<GenerateItineraryState["paywallReason"]>;
+  used?: number;
+  limit?: number;
+  onClose: () => void;
+}) {
+  const copy: Record<NonNullable<GenerateItineraryState["paywallReason"]>, { title: string; body: string }> = {
+    ai_trip_generation_limit: {
+      title: "AI trip limit reached",
+      body: "You have reached the Free tier AI itinerary limit. Upgrade to Pro for more AI generations, or close this and continue manually with a blank itinerary.",
+    },
+    trip_length_limit: {
+      title: "Trip length limit reached",
+      body: "Free trips support up to 3 days. Upgrade to Pro to create longer trips, or continue with Free limits.",
+    },
+    trip_count_limit: {
+      title: "Trip limit reached",
+      body: "Free supports up to 5 basic trips. Use Pro for multiple premium trips.",
+    },
+  };
+  const content = copy[reason];
+  const usageLabel =
+    typeof used === "number" && typeof limit === "number"
+      ? reason === "ai_trip_generation_limit"
+        ? `${used}/${limit} AI itineraries used`
+        : `${used}/${limit} used`
+      : null;
+
+  return (
+    <div className="fixed inset-0 z-[120] grid place-items-center bg-background/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label={content.title}>
+      <button type="button" className="absolute inset-0 cursor-default" onClick={onClose} aria-label="Close upgrade options" />
+      <div className="relative z-10 w-full max-w-2xl rounded-2xl border border-border bg-card p-5 shadow-2xl">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-primary">Upgrade options</p>
+            <h2 className="mt-2 text-2xl font-bold tracking-tight text-foreground">{content.title}</h2>
+            {usageLabel ? <p className="mt-2 w-fit rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{usageLabel}</p> : null}
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">{content.body}</p>
+          </div>
+          <Button type="button" variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close">
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+        <div className="mt-5 grid gap-3">
+          <div className="rounded-2xl border border-primary/30 bg-primary/10 p-4">
+            <h3 className="text-lg font-semibold text-foreground">Pro</h3>
+            <p className="mt-1 text-sm text-muted-foreground">$39.99/year or $4.99/month for account-wide premium access.</p>
+            <div className="mt-4 grid gap-2">
+              <form action={startProCheckoutAction}>
+                <input type="hidden" name="interval" value="yearly" />
+                <Button type="submit" className="h-11 w-full">Go Pro yearly</Button>
+              </form>
+              <form action={startProCheckoutAction}>
+                <input type="hidden" name="interval" value="monthly" />
+                <Button type="submit" variant="outline" className="h-11 w-full">Go Pro monthly</Button>
+              </form>
+            </div>
+          </div>
+        </div>
+        <Button type="button" variant="ghost" className="mt-4 w-full text-muted-foreground" onClick={onClose}>
+          Continue without upgrading
+        </Button>
+      </div>
     </div>
   );
 }

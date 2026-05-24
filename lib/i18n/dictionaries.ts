@@ -214,7 +214,7 @@ const dictionaries = {
       addToDay: "Add to day",
       savingOrder: "Saving order...",
       generatingRoute: "Generating route...",
-      generateItinerary: "Generate itinerary",
+      generateItinerary: "Generate AI itinerary",
       destination: "Destination",
       destinationPlaceholder: "Paris, Tokyo, Mexico City...",
       startDate: "Start date optional",

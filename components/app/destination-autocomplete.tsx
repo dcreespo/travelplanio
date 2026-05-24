@@ -40,7 +40,7 @@ export function DestinationAutocomplete({
   onSelectedDestinationChange,
   name,
   placeIdName,
-  placeholder = "Enter destination (e.g., Paris, France)",
+  placeholder = "Search for a city, e.g. Lisbon",
   required = false,
   invalid = false,
   className,

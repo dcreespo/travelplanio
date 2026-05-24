@@ -29,12 +29,12 @@ export const landingFaqs = [
   {
     question: "Is there a free plan?",
     answer:
-      "Yes. The Free plan lets you try Travelplanio with limited AI trip generation and smart edits before choosing a paid option.",
+      "Yes. The Free plan lets you try Travelplanio with limited AI trip generation and AI edits before choosing a paid option.",
   },
   {
     question: "What is a Trip Pass?",
     answer:
-      "A Trip Pass is a one-time unlock for one premium trip, including higher trip limits, more AI edits, collaborative editing, and one full trip recreation.",
+      "A Trip Pass is a one-time unlock for one saved itinerary, including higher trip limits, more AI generations, AI edits, and collaborative editing for that trip.",
   },
 ] as const;
 

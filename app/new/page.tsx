@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import type { Route } from "next";
 import { redirect } from "next/navigation";
 
 import { GuestCreateShell } from "@/components/app/guest-create-shell";
@@ -17,14 +18,19 @@ export const metadata: Metadata = {
   robots: NOINDEX_ROBOTS,
 };
 
-export default async function PublicNewItineraryPage() {
+type PublicNewItineraryPageProps = {
+  searchParams: Promise<Record<string, string | undefined>>;
+};
+
+export default async function PublicNewItineraryPage({ searchParams }: PublicNewItineraryPageProps) {
+  await searchParams;
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
   if (user) {
-    redirect("/app/new");
+    redirect("/app?tab=create" as Route);
   }
 
   return (

@@ -47,7 +47,7 @@ async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session) 
 
   if (type === "pro" && userId && customerId) {
     const supabase = createSupabaseServiceRoleClient();
-    await supabase.from("user_billing").upsert(
+    const { error: billingError } = await supabase.from("user_billing").upsert(
       {
         user_id: userId,
         stripe_customer_id: customerId,
@@ -56,6 +56,11 @@ async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session) 
       },
       { onConflict: "user_id" },
     );
+
+    if (billingError) {
+      throw new Error(billingError.message);
+    }
+
     return;
   }
 
@@ -63,33 +68,98 @@ async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session) 
     return;
   }
 
-  const itineraryId = session.metadata?.itinerary_id;
-  if (!userId || !itineraryId || session.payment_status !== "paid") {
+  if (!userId || session.payment_status !== "paid") {
     return;
   }
 
   const supabase = createSupabaseServiceRoleClient();
-  const { data: itinerary } = await supabase.from("itineraries").select("id, owner_id").eq("id", itineraryId).eq("owner_id", userId).single();
 
-  if (!itinerary) {
+  const { data: existingPass, error: existingPassError } = await supabase
+    .from("trip_passes")
+    .select("id")
+    .eq("stripe_checkout_session_id", session.id)
+    .maybeSingle();
+
+  if (existingPassError) {
+    throw new Error(existingPassError.message);
+  }
+
+  if (existingPass) {
     return;
   }
 
-  await supabase.from("trip_passes").upsert(
-    {
+  const itineraryId = session.metadata?.itinerary_id;
+  if (!itineraryId) {
+    return;
+  }
+
+  const { data: itinerary, error: itineraryError } = await supabase
+    .from("itineraries")
+    .select("id, owner_id")
+    .eq("id", itineraryId)
+    .eq("owner_id", userId)
+    .maybeSingle();
+
+  if (itineraryError) {
+    throw new Error(itineraryError.message);
+  }
+
+  if (!itinerary) {
+    console.warn("Trip Pass checkout completed for an itinerary that does not belong to the user.", {
+      checkoutSessionId: session.id,
+      itineraryId,
+      userId,
+    });
+    return;
+  }
+
+  const now = new Date().toISOString();
+  const { data: existingItineraryPass, error: existingItineraryPassError } = await supabase
+    .from("trip_passes")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("itinerary_id", itineraryId)
+    .eq("status", "active")
+    .maybeSingle();
+
+  if (existingItineraryPassError) {
+    throw new Error(existingItineraryPassError.message);
+  }
+
+  if (existingItineraryPass?.id) {
+    const { error: updateError } = await supabase
+      .from("trip_passes")
+      .update({
+        stripe_checkout_session_id: session.id,
+        stripe_payment_intent_id: typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id ?? null,
+        purchase_source: "existing_itinerary",
+        updated_at: now,
+      })
+      .eq("id", existingItineraryPass.id);
+
+    if (updateError) {
+      throw new Error(updateError.message);
+    }
+  } else {
+    const { error: insertError } = await supabase.from("trip_passes").insert({
       user_id: userId,
       itinerary_id: itineraryId,
       stripe_checkout_session_id: session.id,
       stripe_payment_intent_id: typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id ?? null,
       status: "active",
-      purchased_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: "user_id,itinerary_id" },
-  );
+      purchase_source: "existing_itinerary",
+      purchased_at: now,
+      activated_at: now,
+      updated_at: now,
+    });
+
+    if (insertError) {
+      throw new Error(insertError.message);
+    }
+  }
 
   if (customerId) {
-    await supabase.from("user_billing").upsert(
+    const { error: billingError } = await supabase.from("user_billing").upsert(
       {
         user_id: userId,
         stripe_customer_id: customerId,
@@ -98,6 +168,10 @@ async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session) 
       },
       { onConflict: "user_id" },
     );
+
+    if (billingError) {
+      throw new Error(billingError.message);
+    }
   }
 }
 

@@ -9,7 +9,11 @@ import { DestinationAutocomplete, type SelectedDestination } from "@/components/
 import { openAuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
 
-export function GuestCreateShell({ maxDaysPerTrip = 3 }: { maxDaysPerTrip?: number }) {
+export function GuestCreateShell({
+  maxDaysPerTrip = 3,
+}: {
+  maxDaysPerTrip?: number;
+}) {
   const [destination, setDestination] = useState("");
   const [selectedDestination, setSelectedDestination] = useState<SelectedDestination | null>(null);
   const [startDate, setStartDate] = useState("");
@@ -76,7 +80,7 @@ export function GuestCreateShell({ maxDaysPerTrip = 3 }: { maxDaysPerTrip?: numb
 
         <form onSubmit={handleSubmit} className="space-y-6 rounded-2xl border border-border bg-card p-6 shadow-2xl shadow-primary/5">
           <div className="space-y-2">
-            <label className="text-sm font-medium text-foreground">Where do you want to go?</label>
+            <label className="text-sm font-medium text-foreground">Which city are you visiting?</label>
             <div className="relative">
               <DestinationAutocomplete
                 value={destination}
@@ -149,7 +153,7 @@ export function GuestCreateShell({ maxDaysPerTrip = 3 }: { maxDaysPerTrip?: numb
             aria-disabled={!selectedDestination}
           >
             <Sparkles className="mr-2 h-5 w-5 transition-transform duration-300 group-hover:rotate-12" />
-            Generate Itinerary
+            Generate AI Itinerary
             <ChevronRight className="ml-2 h-5 w-5 transition-transform duration-300 group-hover:translate-x-1" />
           </Button>
         </form>

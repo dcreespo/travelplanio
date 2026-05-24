@@ -15,12 +15,12 @@ export type PendingItineraryDraft = {
   startDate: string;
   endDate: string;
 };
-type AuthModalEvent = CustomEvent<{ mode: AuthMode; pendingItinerary?: PendingItineraryDraft | null }>;
+type AuthModalEvent = CustomEvent<{ mode: AuthMode; pendingItinerary?: PendingItineraryDraft | null; postAuthRedirect?: string | null }>;
 
 const AUTH_MODAL_EVENT = "travelplanio:auth-modal";
 
-export function openAuthModal(mode: AuthMode, pendingItinerary?: PendingItineraryDraft | null) {
-  window.dispatchEvent(new CustomEvent(AUTH_MODAL_EVENT, { detail: { mode, pendingItinerary } }));
+export function openAuthModal(mode: AuthMode, pendingItinerary?: PendingItineraryDraft | null, postAuthRedirect?: string | null) {
+  window.dispatchEvent(new CustomEvent(AUTH_MODAL_EVENT, { detail: { mode, pendingItinerary, postAuthRedirect } }));
 }
 
 export function AuthModalTrigger({
@@ -46,6 +46,7 @@ export function AuthModalTrigger({
 export function AuthModal() {
   const [mode, setMode] = useState<AuthMode>("login");
   const [pendingItinerary, setPendingItinerary] = useState<PendingItineraryDraft | null>(null);
+  const [postAuthRedirect, setPostAuthRedirect] = useState<string | null>(null);
   const [isOpen, setIsOpen] = useState(false);
 
   useEffect(() => {
@@ -53,6 +54,7 @@ export function AuthModal() {
       const authEvent = event as AuthModalEvent;
       setMode(authEvent.detail.mode);
       setPendingItinerary(authEvent.detail.pendingItinerary ?? null);
+      setPostAuthRedirect(authEvent.detail.postAuthRedirect ?? null);
       setIsOpen(true);
     }
 
@@ -97,7 +99,7 @@ export function AuthModal() {
           </button>
         </div>
 
-        <AuthForm action={isSignup ? signupAction : loginAction} mode={mode} pendingItinerary={pendingItinerary} />
+        <AuthForm action={isSignup ? signupAction : loginAction} mode={mode} pendingItinerary={pendingItinerary} postAuthRedirect={postAuthRedirect} onNavigateAway={() => setIsOpen(false)} />
 
         <div className="mt-5 border-t border-border pt-5 text-center text-sm text-muted-foreground">
           {isSignup ? "Already have an account?" : "New to Travelplanio?"}{" "}

@@ -4,7 +4,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 type SupabaseServerClient = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 
-type UsageMetricId = "owned_trips" | "ai_trip_generation" | "smart_ai_edit" | "full_trip_recreation" | "max_trip_days" | "max_day_activities";
+type UsageMetricId = "owned_trips" | "ai_trip_generation" | "ai_edit" | "max_trip_days" | "max_day_activities";
 
 export type UsageMetric = {
   id: UsageMetricId;
@@ -61,7 +61,7 @@ async function getOwnedTripStructureUsage(userId: string, supabase: SupabaseServ
     throw new Error(passesError.message);
   }
 
-  const tripPassItineraryIds = new Set((activePasses ?? []).map((pass) => pass.itinerary_id as string));
+  const tripPassItineraryIds = new Set((activePasses ?? []).map((pass) => pass.itinerary_id as string | null).filter((itineraryId): itineraryId is string => Boolean(itineraryId)));
   const itineraryIds = (itineraries ?? []).map((itinerary) => itinerary.id as string).filter((itineraryId) => !tripPassItineraryIds.has(itineraryId));
 
   if (!itineraryIds.length) {
@@ -114,6 +114,7 @@ async function getTripPassUsage(userId: string, supabase: SupabaseServerClient):
     .select("itinerary_id, itineraries(id, title, destination)")
     .eq("user_id", userId)
     .eq("status", "active")
+    .not("itinerary_id", "is", null)
     .order("purchased_at", { ascending: false, nullsFirst: false });
 
   if (error && error.code !== "42P01") {
@@ -129,10 +130,9 @@ async function getTripPassUsage(userId: string, supabase: SupabaseServerClient):
     passRows.map(async (pass) => {
       const itinerary = Array.isArray(pass.itineraries) ? pass.itineraries[0] : pass.itineraries;
       const itineraryId = pass.itinerary_id;
-      const [aiTrips, smartEdits, recreations] = await Promise.all([
+      const [aiTrips, aiEdits] = await Promise.all([
         countUsageEvents({ userId, eventType: "ai_trip_generation", itineraryId, monthly: false, supabase }),
-        countUsageEvents({ userId, eventType: "smart_ai_edit", itineraryId, monthly: false, supabase }),
-        countUsageEvents({ userId, eventType: "full_trip_recreation", itineraryId, monthly: false, supabase }),
+        countUsageEvents({ userId, eventType: "ai_edit", itineraryId, monthly: false, supabase }),
       ]);
 
       return {
@@ -142,24 +142,17 @@ async function getTripPassUsage(userId: string, supabase: SupabaseServerClient):
         metrics: [
           usageMetric({
             id: "ai_trip_generation",
-            label: "AI trip",
+            label: "AI trip generations",
             used: aiTrips,
             limit: normalizeLimit(TRIP_PASS_LIMITS.aiTripsForTrip),
-            description: "One itinerary generation for this unlocked trip.",
+            description: "AI itinerary generations and full-trip regenerations for this unlocked trip.",
           }),
           usageMetric({
-            id: "smart_ai_edit",
-            label: "Smart edits",
-            used: smartEdits,
-            limit: normalizeLimit(TRIP_PASS_LIMITS.smartAiEditsForTrip),
+            id: "ai_edit",
+            label: "AI edits",
+            used: aiEdits,
+            limit: normalizeLimit(TRIP_PASS_LIMITS.aiEditsForTrip),
             description: "AI edits available only on this trip.",
-          }),
-          usageMetric({
-            id: "full_trip_recreation",
-            label: "Full recreation",
-            used: recreations,
-            limit: normalizeLimit(TRIP_PASS_LIMITS.fullTripRecreationsForTrip),
-            description: "Full trip recreation available only on this trip.",
           }),
         ],
       };
@@ -173,16 +166,13 @@ export async function getAccountUsageSummary(userId: string, supabase?: Supabase
   const limits = entitlement.limits;
   const planLabel = entitlement.kind === "pro" ? "Pro" : "Free";
   const tripLimit = entitlement.kind === "pro" ? limits.maxPremiumTrips : limits.maxTrips;
-  const [ownedTrips, aiTrips, smartEdits, fullRecreations, structureUsage, tripPasses] = await Promise.all([
+  const [ownedTrips, aiTrips, aiEdits, structureUsage, tripPasses] = await Promise.all([
     countOwnedTrips(userId, client),
     countUsageEvents({ userId, eventType: "ai_trip_generation", monthly: true, supabase: client }),
-    countUsageEvents({ userId, eventType: "smart_ai_edit", monthly: true, supabase: client }),
-    countUsageEvents({ userId, eventType: "full_trip_recreation", monthly: true, supabase: client }),
+    countUsageEvents({ userId, eventType: "ai_edit", monthly: true, supabase: client }),
     getOwnedTripStructureUsage(userId, client),
     getTripPassUsage(userId, client),
   ]);
-
-  const fullTripLimit = normalizeLimit(limits.fullTripRecreationsPerMonth);
 
   return {
     planLabel,
@@ -200,25 +190,16 @@ export async function getAccountUsageSummary(userId: string, supabase?: Supabase
         label: "AI trips this month",
         used: aiTrips,
         limit: normalizeLimit(limits.aiTripsPerMonth),
-        description: "New AI-generated trips created this month.",
+        description: "New AI-generated trips and full-trip regenerations this month.",
         period: "Monthly",
       }),
       usageMetric({
-        id: "smart_ai_edit",
-        label: "Smart edits this month",
-        used: smartEdits,
-        limit: normalizeLimit(limits.smartAiEditsPerMonth),
+        id: "ai_edit",
+        label: "AI edits this month",
+        used: aiEdits,
+        limit: normalizeLimit(limits.aiEditsPerMonth),
         description: "AI edits used across your account this month.",
         period: "Monthly",
-      }),
-      usageMetric({
-        id: "full_trip_recreation",
-        label: "Full recreations this month",
-        used: fullRecreations,
-        limit: fullTripLimit,
-        description: fullTripLimit > 0 ? "Full trip recreations used this month." : "Full trip recreation is not included on your current plan.",
-        period: "Monthly",
-        notIncluded: fullTripLimit === 0,
       }),
     ],
     structureMetrics: [

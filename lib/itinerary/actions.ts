@@ -6,7 +6,8 @@ import { redirect } from "next/navigation";
 import { randomUUID } from "node:crypto";
 
 import { buildItineraryPrompt, itineraryPromptVersion } from "@/lib/ai/itinerary-prompt";
-import { assertLimitAllowed, canCreateTrip, canGenerateAiTrip, getPlanLimits } from "@/lib/billing/entitlements";
+import { canCreateTrip, canGenerateAiTrip, getTripEntitlement } from "@/lib/billing/entitlements";
+import type { PlanLimits } from "@/lib/billing/plans";
 import { recordUsageEvent } from "@/lib/billing/usage";
 import { getRequiredEnv } from "@/lib/env";
 import { getDictionary } from "@/lib/i18n/dictionaries";
@@ -19,7 +20,26 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export type GenerateItineraryState = {
   error?: string;
+  paywallReason?: "ai_trip_generation_limit" | "trip_length_limit" | "trip_count_limit";
+  limit?: number;
+  used?: number;
 };
+
+type CreationContext = {
+  limits: PlanLimits;
+  proActive: boolean;
+};
+
+class CreationLimitError extends Error {
+  constructor(
+    message: string,
+    public readonly reason: NonNullable<GenerateItineraryState["paywallReason"]>,
+    public readonly limit?: number,
+    public readonly used?: number,
+  ) {
+    super(message);
+  }
+}
 
 function cleanOptionalDate(value: string | undefined) {
   return value ? value : undefined;
@@ -40,6 +60,60 @@ function normalizeItinerary(itinerary: PersistedItinerary, dayCount: number, sta
       })),
     })),
   };
+}
+
+async function getCreationContext(userId: string, supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>): Promise<CreationContext> {
+  const entitlement = await getTripEntitlement(userId, null, supabase);
+
+  if (entitlement.kind === "pro") {
+    return { limits: entitlement.limits, proActive: true };
+  }
+
+  return { limits: entitlement.limits, proActive: false };
+}
+
+function buildBlankTripTitle(destination: string) {
+  const [primary] = destination.split(",");
+  return primary ? `${primary.trim()} itinerary` : "Untitled itinerary";
+}
+
+async function assertCreationLimits(input: {
+  userId: string;
+  dayCount: number;
+  context: CreationContext;
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>;
+  needsAiGeneration: boolean;
+}) {
+  const tripCheck = await canCreateTrip(input.userId, input.supabase);
+  if (!tripCheck.allowed) {
+    throw new CreationLimitError(tripCheck.reason, "trip_count_limit", tripCheck.limit, tripCheck.used);
+  }
+
+  if (input.dayCount > input.context.limits.maxDaysPerTrip) {
+    throw new CreationLimitError(
+      input.context.limits.maxDaysPerTrip === 3 ? "The Free plan supports up to 3 days per trip." : "This plan supports up to 21 days per trip.",
+      "trip_length_limit",
+      input.context.limits.maxDaysPerTrip,
+      input.dayCount,
+    );
+  }
+
+  if (input.needsAiGeneration) {
+    const aiCheck = await canGenerateAiTrip(input.userId, null, input.supabase);
+    if (!aiCheck.allowed) {
+      throw new CreationLimitError(aiCheck.reason, "ai_trip_generation_limit", aiCheck.limit, aiCheck.used);
+    }
+  }
+}
+
+async function assertBlankCreationLimits(input: {
+  userId: string;
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>;
+}) {
+  const tripCheck = await canCreateTrip(input.userId, input.supabase);
+  if (!tripCheck.allowed) {
+    throw new CreationLimitError(tripCheck.reason, "trip_count_limit", tripCheck.limit, tripCheck.used);
+  }
 }
 
 async function createGenerationRecord(userId: string, destination: string, startDate: string | undefined, endDate: string | undefined, model: string) {
@@ -77,17 +151,13 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
   const destination = validatedDestination.description;
   const startDate = cleanOptionalDate(input.startDate);
   const endDate = cleanOptionalDate(input.endDate);
-  const limits = await getPlanLimits(userId, null, supabase);
+  const context = await getCreationContext(userId, supabase);
   const dayCount = getRequestedItineraryDayCount(startDate, endDate);
   const model = process.env.AI_GATEWAY_MODEL ?? "google/gemini-3.1-flash-lite";
   let generationId: string | undefined;
 
   try {
-    await assertLimitAllowed(canCreateTrip(userId, supabase));
-    if (dayCount > limits.maxDaysPerTrip) {
-      throw new Error(limits.maxDaysPerTrip === 3 ? "The Free plan supports up to 3 days per trip." : "This plan supports up to 21 days per trip.");
-    }
-    await assertLimitAllowed(canGenerateAiTrip(userId, null, supabase));
+    await assertCreationLimits({ userId, dayCount, context, supabase, needsAiGeneration: true });
     generationId = await createGenerationRecord(userId, destination, startDate, endDate, model);
     getRequiredEnv("AI_GATEWAY_API_KEY");
 
@@ -190,11 +260,67 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
     return itineraryId;
   } catch (error) {
     const message = error instanceof Error ? error.message : "The itinerary could not be generated.";
+    if (error instanceof CreationLimitError) {
+      throw error;
+    }
     if (generationId) {
       await supabase.from("ai_generations").update({ status: "failed", validation_error: message }).eq("id", generationId);
     }
     throw new Error(message);
   }
+}
+
+export async function createBlankItineraryForUser(userId: string, input: ItineraryGenerationInput) {
+  const supabase = await createSupabaseServerClient();
+  const validatedDestination = await getGooglePlaceDestination(input.destinationPlaceId, "en");
+
+  if (!validatedDestination) {
+    throw new Error("Select a destination from the suggestions before creating an itinerary.");
+  }
+
+  const destination = validatedDestination.description;
+  const startDate = cleanOptionalDate(input.startDate);
+  const endDate = cleanOptionalDate(input.endDate);
+  const dayCount = getRequestedItineraryDayCount(startDate, endDate);
+
+  await assertBlankCreationLimits({ userId, supabase });
+
+  const itineraryId = randomUUID();
+  const { error: itineraryError } = await supabase
+    .from("itineraries")
+    .insert({
+      id: itineraryId,
+      owner_id: userId,
+      title: buildBlankTripTitle(destination),
+      destination,
+      start_date: startDate ?? null,
+      end_date: endDate ?? null,
+      locale: "en",
+      ai_model: null,
+      prompt_version: null,
+    });
+
+  if (itineraryError) {
+    throw new Error(itineraryError.message);
+  }
+
+  for (let index = 0; index < dayCount; index += 1) {
+    const dayNumber = index + 1;
+    const { error: dayError } = await supabase.from("itinerary_days").insert({
+      itinerary_id: itineraryId,
+      day_number: dayNumber,
+      date: startDate ? addDays(startDate, index) : null,
+      title: `Day ${dayNumber}`,
+      summary: null,
+      sort_order: index,
+    });
+
+    if (dayError) {
+      throw new Error(dayError.message);
+    }
+  }
+
+  return itineraryId;
 }
 
 export async function generateItineraryAction(_state: GenerateItineraryState, formData: FormData): Promise<GenerateItineraryState> {
@@ -225,6 +351,46 @@ export async function generateItineraryAction(_state: GenerateItineraryState, fo
     createdItineraryId = await createItineraryForUser(user.id, input.data);
   } catch (error) {
     const message = error instanceof Error ? error.message : "The itinerary could not be generated.";
+    if (error instanceof CreationLimitError) {
+      return { error: message, paywallReason: error.reason, limit: error.limit, used: error.used };
+    }
+    return { error: message };
+  }
+
+  redirect(`/app/itineraries/${createdItineraryId}`);
+}
+
+export async function createBlankItineraryAction(_state: GenerateItineraryState, formData: FormData): Promise<GenerateItineraryState> {
+  const input = itineraryGenerationInputSchema.safeParse({
+    destination: formData.get("destination"),
+    destinationPlaceId: formData.get("destinationPlaceId"),
+    startDate: formData.get("startDate"),
+    endDate: formData.get("endDate"),
+    locale: "en",
+  });
+
+  if (!input.success) {
+    return { error: getDictionary("en").itinerary.invalidGeneration };
+  }
+
+  const supabase = await createSupabaseServerClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/login");
+  }
+
+  let createdItineraryId: string | undefined;
+
+  try {
+    createdItineraryId = await createBlankItineraryForUser(user.id, input.data);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "The itinerary could not be created.";
+    if (error instanceof CreationLimitError) {
+      return { error: message, paywallReason: error.reason, limit: error.limit, used: error.used };
+    }
     return { error: message };
   }
 

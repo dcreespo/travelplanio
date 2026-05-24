@@ -101,12 +101,14 @@ export async function startTripPassCheckoutAction(formData: FormData) {
     ],
     metadata: {
       type: "trip_pass",
+      source: "existing_itinerary",
       user_id: user.id,
       itinerary_id: itinerary.id,
     },
     payment_intent_data: {
       metadata: {
         type: "trip_pass",
+        source: "existing_itinerary",
         user_id: user.id,
         itinerary_id: itinerary.id,
       },
