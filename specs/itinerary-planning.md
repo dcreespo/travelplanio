@@ -64,6 +64,8 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Desktop users see a full-width two-panel workspace with a primary itinerary panel and supporting map.
 - Users see the v0 trip layout adapted to real saved itinerary data.
 - Dashboard trip cards and the create-new-trip card use a compact matched height to reduce empty space while keeping grid alignment.
+- Dashboard trip cards show active Trip Pass status with a visible badge or pill on unlocked itineraries.
+- Dashboard trip cards show itinerary creation timing by calendar days, so a trip created on the previous calendar day is not labeled as today just because fewer than 24 hours have elapsed.
 - Users see Google Places photos for mapped trip and activity image slots when available, with Google attribution preserved and local default travel imagery as the fallback.
 - Place and trip image areas remain reserved while loading, show a dark branded skeleton instead of a black gap, and fade loaded images in smoothly.
 - Users may see v0-style controls such as duplicate trip and overflow menus before those actions persist data.

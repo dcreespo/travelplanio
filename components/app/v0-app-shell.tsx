@@ -15,6 +15,7 @@ import {
   Plus,
   Search,
   Sparkles,
+  TicketCheck,
   Trash2,
   Users,
   X,
@@ -48,7 +49,7 @@ export type TripCardView = {
     attribution_text: string | null;
     attribution_html: string | null;
   } | null;
-  lastEdited: string;
+  createdAtLabel: string;
   isFavorite: boolean;
   accessRole?: "owner" | "editor";
   sharedLabel?: string;
@@ -385,14 +386,20 @@ export function V0AppShell({
                       </div>
                       {itinerary.sharedLabel ? <span className="rounded-full bg-sky-500/10 px-2 py-0.5 text-xs font-medium text-sky-400">{itinerary.sharedLabel}</span> : null}
                     </div>
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        {itinerary.tripPassActive ? (
+                          <span className="inline-flex items-center gap-1 rounded-lg border border-primary/25 bg-primary/15 px-2.5 py-1 text-xs font-semibold text-primary">
+                            <TicketCheck className="h-3.5 w-3.5" />
+                            Trip Pass
+                          </span>
+                        ) : null}
                         <span className="rounded-lg bg-secondary px-2.5 py-1 text-xs font-medium text-foreground">{itinerary.days} days</span>
                         <span className="rounded-lg bg-secondary px-2.5 py-1 text-xs font-medium text-foreground">{itinerary.activities} stops</span>
                       </div>
-                      <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                      <div className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
                         <Clock className="h-3 w-3" />
-                        {itinerary.lastEdited}
+                        {itinerary.createdAtLabel}
                       </div>
                     </div>
                   </div>

@@ -35,12 +35,21 @@ function formatTripDates(startDate: string | null, endDate: string | null) {
   return formatter.format(new Date(startDate ?? endDate ?? ""));
 }
 
-function formatLastEdited(updatedAt: string) {
-  const diffMs = Date.now() - new Date(updatedAt).getTime();
-  const diffDays = Math.max(0, Math.floor(diffMs / 86_400_000));
+function getCalendarDayValue(date: Date) {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+}
 
-  if (diffDays === 0) return "today";
-  if (diffDays === 1) return "1 day ago";
+function formatCreatedAt(createdAt: string) {
+  const createdDate = new Date(createdAt);
+
+  if (Number.isNaN(createdDate.getTime())) {
+    return "created recently";
+  }
+
+  const diffDays = Math.max(0, Math.floor((getCalendarDayValue(new Date()) - getCalendarDayValue(createdDate)) / 86_400_000));
+
+  if (diffDays === 0) return "created today";
+  if (diffDays === 1) return "created yesterday";
   if (diffDays < 7) return `${diffDays} days ago`;
   if (diffDays < 14) return "1 week ago";
   if (diffDays < 31) return `${Math.floor(diffDays / 7)} weeks ago`;
@@ -89,7 +98,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
     supabase.from("profiles").select("username, display_name").eq("id", user.id).single(),
     supabase
       .from("itineraries")
-      .select("id, owner_id, title, destination, start_date, end_date, updated_at, is_public, is_favorite")
+      .select("id, owner_id, title, destination, start_date, end_date, created_at, updated_at, is_public, is_favorite")
       .eq("owner_id", user.id)
       .order("updated_at", { ascending: false }),
     supabase.from("itinerary_collaborators").select("itinerary_id, role").eq("user_id", user.id),
@@ -101,7 +110,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
   const { data: sharedItineraries } = sharedItineraryIds.length
     ? await supabase
         .from("itineraries")
-        .select("id, owner_id, title, destination, start_date, end_date, updated_at, is_public, is_favorite")
+        .select("id, owner_id, title, destination, start_date, end_date, created_at, updated_at, is_public, is_favorite")
         .in("id", sharedItineraryIds)
     : { data: [] };
   const ownedTripViews = (ownedItineraries ?? []).map((itinerary) => ({ ...itinerary, accessRole: "owner" as const }));
@@ -137,7 +146,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
     activities: (activities ?? []).filter((activity) => activity.itinerary_id === itinerary.id).length,
     image: defaultTravelImageSrc,
     heroImage: selectTripHeroImage(itinerary.id, activities ?? []),
-    lastEdited: formatLastEdited(itinerary.updated_at),
+    createdAtLabel: formatCreatedAt(itinerary.created_at),
     isFavorite: itinerary.accessRole === "owner" ? itinerary.is_favorite : false,
     accessRole: itinerary.accessRole,
     sharedLabel: itinerary.accessRole === "editor" ? "Shared with you" : undefined,
