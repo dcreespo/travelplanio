@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { buildLegacyPlacePhotoUrl } from "@/lib/places/google";
+import { buildGooglePlacePhotoMediaUrl } from "@/lib/places/google";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -12,7 +12,7 @@ export async function GET(request: Request) {
   }
 
   try {
-    return NextResponse.redirect(buildLegacyPlacePhotoUrl(reference, Number.isFinite(width) ? Math.min(Math.max(width, 160), 1000) : 420));
+    return NextResponse.redirect(buildGooglePlacePhotoMediaUrl(reference, Number.isFinite(width) ? Math.min(Math.max(width, 160), 1000) : 420));
   } catch {
     return NextResponse.json({ error: "Photo unavailable." }, { status: 404 });
   }

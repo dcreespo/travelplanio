@@ -20,7 +20,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Use Stripe-hosted Checkout Sessions for Trip Pass and Pro purchases.
 - Use Stripe-hosted Customer Portal for payment methods, invoices, cancellation, and subscription management.
 - Use webhook-backed local billing state for entitlements.
-- Use Google Places from server-side code for destination autocomplete, selected-place validation, manual activity place validation, place search, and enrichment.
+- Use Places API New from server-side code for destination autocomplete, selected-place validation, manual activity place validation, place search, POI discovery, photo metadata, and enrichment.
 - Use Google Routes from server-side code for cached transfer-time estimates between consecutive itinerary stops.
 - Use Google Maps JavaScript API client-side for interactive itinerary map rendering.
 - Use a single dark Google Maps style that fits the v0 UI.
@@ -30,6 +30,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Supabase service role keys are never exposed to client code.
 - AI provider credentials and Gateway credentials are never exposed to client code.
 - Google Places API keys are restricted and used server-side for privileged requests where possible.
+- Places API New requests use explicit `X-Goog-FieldMask` values and do not use wildcard field masks in production code.
 - Google Maps JavaScript API uses a browser-safe, referrer-restricted public key such as `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY`.
 - AI output is validated with Zod before saving.
 - AI edit output is validated with Zod before being stored as a preview or applied to itinerary tables.
@@ -56,9 +57,9 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - `/app?tab=create`: authenticated itinerary generation form inside the dashboard shell for redirects that must open Create directly.
 - `/trip-pass`: public explanation page for the existing-itinerary-only Trip Pass model. It sends users to create a trip or choose an owned trip to unlock; it never starts checkout without an itinerary.
 - `/app/itineraries/[id]`: editable owner itinerary view using the v0 trip layout and existing map implementation.
-- `/api/places/autocomplete`: server-side Google Places autocomplete proxy for destination suggestions.
-- `/api/places/pois`: server-side Google Places nearby/text/details proxy for itinerary map POI discovery and selected POI detail cards.
-- `/api/places/photo`: server-side Google Places photo redirect helper for transient POI detail photos.
+- `/api/places/autocomplete`: server-side Places API New autocomplete/text-search proxy for destination and activity suggestions.
+- `/api/places/pois`: server-side Places API New nearby/text/details proxy for itinerary map POI discovery and selected POI detail cards.
+- `/api/places/photo`: server-side Places API New photo redirect helper for transient POI detail photos.
 - `/api/stripe/webhook`: Stripe webhook endpoint that verifies signatures and updates local billing entitlements.
 - `/itineraries/[id]`: not an indexable MVP acquisition surface; if present for compatibility, it must be `noindex,nofollow` and excluded from the sitemap.
 - `/icon.svg`: static favicon asset used by root metadata and excluded from the locale proxy.
@@ -105,12 +106,12 @@ Travelplanio is a production-oriented Next.js App Router application with server
 ## AI Generation Flow
 
 - Signed-out visitors can enter destination and optional date range on `/new`.
-- Destination entry on public and authenticated create flows fetches debounced Google Places suggestions through the server-side autocomplete route.
+- Destination entry on public and authenticated create flows fetches debounced Places API New suggestions through the server-side autocomplete route.
 - The selected Google Places place ID is submitted with generation requests and validated server-side before AI generation starts.
 - Signed-out visitors who submit generation are prompted with the auth modal, and pending destination/date data is submitted with sign-up or sign-in.
 - Authenticated user submits destination and optional date range.
 - Server validates request and determines itinerary day count.
-- Server resolves the selected destination through Google Places details and uses that verified destination label for the AI prompt and saved itinerary.
+- Server resolves the selected destination through Places API New details and uses that verified destination label for the AI prompt and saved itinerary.
 - Server calls Vercel AI SDK through Vercel AI Gateway using the configured Gemini model.
 - AI is instructed to return only JSON matching the itinerary schema.
 - Server validates the response with Zod.
@@ -134,7 +135,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 
 ## Map and Place Search Strategy
 
-- MVP generation can use AI-provided place candidates, then enrich matches with Google Places.
+- MVP generation can use AI-provided place candidates, then enrich matches with Places API New text search and details.
 - Persist Google Place IDs, display names, addresses, coordinates, and minimal provider metadata.
 - Persist Google Places photo resource names and attribution metadata separately from temporary render URLs.
 - Render persisted coordinates in Google Maps JavaScript API with the fixed dark base style.
