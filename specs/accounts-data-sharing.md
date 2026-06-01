@@ -52,7 +52,7 @@ Travelplanio stores user profiles and itineraries in Supabase Postgres, with Sup
 - `itinerary_days`: day records belonging to itineraries with date, day number, summary, and ordering metadata.
 - `activities`: itinerary entries belonging to days with type, title, description, timing, place data, coordinates, provider metadata, and sort order.
 - `activity_place_images`: normalized activity image metadata with provider references, dimensions, attribution, fetch timing, and itinerary/activity ownership links.
-- `activity_transfer_estimates`: cached Google route estimates between consecutive activities for an itinerary day.
+- `activity_transfer_estimates`: legacy cached route estimate rows between consecutive activities for an itinerary day; current UI travel times are coordinate-based and server edit hooks clear stale rows rather than calling Google Routes.
 - `ai_generations`: optional audit records for generation status, model, prompt version, validation errors, and itinerary linkage.
 - `user_billing`: local billing state keyed by user, including Stripe customer/subscription IDs, plan, subscription status, and current period end.
 - `trip_passes`: one-time paid itinerary unlocks attached directly to one owned itinerary.

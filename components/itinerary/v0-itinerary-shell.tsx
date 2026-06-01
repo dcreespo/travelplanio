@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import type { HTMLAttributes, KeyboardEvent, ReactNode } from "react";
+import { Fragment, type HTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import { useCallback, useEffect, useId, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -47,6 +47,7 @@ import {
   adjustDayPace,
   applyAiEditRun,
   cancelAiEditRun,
+  generateDayTitleDescriptionSuggestions,
   generateTripTitleSuggestions,
   proposeActivityReplacement,
   regenerateDay,
@@ -164,13 +165,10 @@ function getActivityDurationMinutes(activities: ItineraryActivity[]) {
 }
 
 function getTransferDurationMinutes(activities: ItineraryActivity[], transferEstimates: ActivityTransferEstimate[] = []) {
+  void transferEstimates;
   return activities.reduce((total, activity, index) => {
     const nextActivity = activities[index + 1];
     if (!nextActivity) return total;
-    const estimate = transferEstimates.find((transfer) => transfer.from_activity_id === activity.id && transfer.to_activity_id === nextActivity.id);
-    if (estimate) {
-      return total + Math.max(1, Math.round(estimate.duration_seconds / 60));
-    }
     return total + (getApproxTransferFallback(activity, nextActivity)?.minutes ?? 0);
   }, 0);
 }
@@ -186,26 +184,20 @@ function getDayStats(activities: ItineraryActivity[], transferEstimates: Activit
 }
 
 function getTransferEstimate(from: ItineraryActivity, to: ItineraryActivity, transferEstimates: ActivityTransferEstimate[] = []) {
-  return transferEstimates.find((transfer) => transfer.from_activity_id === from.id && transfer.to_activity_id === to.id) ?? null;
+  void from;
+  void to;
+  void transferEstimates;
+  return null;
 }
 
 function getTransferMinutes(from: ItineraryActivity, to: ItineraryActivity, transferEstimates: ActivityTransferEstimate[] = []) {
-  const estimate = getTransferEstimate(from, to, transferEstimates);
-  if (estimate) {
-    const estimatedMinutes = Math.max(1, Math.round(estimate.duration_seconds / 60));
-    if (estimate.travel_mode === "walking" && estimatedMinutes > 30) {
-      return getApproxTransferFallback(from, to)?.minutes ?? estimatedMinutes;
-    }
-    return estimatedMinutes;
-  }
+  void transferEstimates;
   return getApproxTransferFallback(from, to)?.minutes ?? null;
 }
 
 function getTransferMode(from: ItineraryActivity, to: ItineraryActivity, estimate: ActivityTransferEstimate | null) {
-  if (estimate?.travel_mode === "walking" && Math.round(estimate.duration_seconds / 60) > 30) {
-    return getApproxTransferFallback(from, to)?.mode ?? "driving";
-  }
-  return estimate?.travel_mode ?? getApproxTransferFallback(from, to)?.mode ?? null;
+  void estimate;
+  return getApproxTransferFallback(from, to)?.mode ?? null;
 }
 
 function formatStopCount(stops: number) {
@@ -311,7 +303,7 @@ export function V0ItineraryShell({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editingTripTitle, setEditingTripTitle] = useState(false);
   const [editingDay, setEditingDay] = useState(false);
-  const [addingActivity, setAddingActivity] = useState(false);
+  const [addingActivityAt, setAddingActivityAt] = useState<number | null>(null);
   const [confirmDayDelete, setConfirmDayDelete] = useState(false);
   const [confirmActivityDeleteId, setConfirmActivityDeleteId] = useState<string | null>(null);
   const [selectedPoi, setSelectedPoi] = useState<MapPoi | null>(null);
@@ -385,6 +377,7 @@ export function V0ItineraryShell({
   const displayDestination = formatDestinationLabel(itinerary.destination);
   const activeDayBase = sortedDays.find((day) => day.id === activeDayId) ?? sortedDays[0];
   const activeDay = activeDayBase;
+  const dayEditFormId = activeDay ? `day-edit-${activeDay.id}` : undefined;
   const getEffectiveDayActivities = useCallback((day: ItineraryDay) =>
     sortActivities([
       ...day.activities.filter((activity) => !optimisticDeletedActivityIds.includes(activity.id)),
@@ -437,6 +430,7 @@ export function V0ItineraryShell({
   const canAddDay = sortedDays.length < maxDaysPerTrip;
   const canDeleteDay = sortedDays.length > 1;
   const canAddActivity = activities.length < maxActivitiesPerDay;
+  const normalizedAddingActivityAt = addingActivityAt === null ? null : Math.min(Math.max(addingActivityAt, 0), activities.length);
 
   useEffect(() => {
     if (!selectedActivity?.google_place_id) {
@@ -608,11 +602,13 @@ export function V0ItineraryShell({
     const dayId = String(formData.get("dayId") ?? "");
     const currentActivities = dayId === activeDay?.id ? activities : [];
     if (currentActivities.length >= maxActivitiesPerDay) return;
+    const rawInsertPosition = Number(String(formData.get("insertPosition") ?? currentActivities.length));
+    const insertPosition = Number.isInteger(rawInsertPosition) ? Math.min(Math.max(rawInsertPosition, 0), currentActivities.length) : currentActivities.length;
 
     const optimisticActivity: ItineraryActivity = {
       id: createOptimisticId("optimistic-activity"),
       day_id: dayId,
-      sort_order: currentActivities.length,
+      sort_order: insertPosition,
       latitude: null,
       longitude: null,
       google_place_id: null,
@@ -623,8 +619,28 @@ export function V0ItineraryShell({
       >),
     };
 
-    setOptimisticAddedActivities((current) => ({ ...current, [dayId]: [...(current[dayId] ?? []), optimisticActivity] }));
-    setAddingActivity(false);
+    setOptimisticActivities((current) =>
+      Object.fromEntries(
+        Object.entries(current).map(([activityId, patch]) => {
+          const baseActivity = currentActivities.find((activity) => activity.id === activityId);
+          const currentSortOrder = typeof patch.sort_order === "number" ? patch.sort_order : baseActivity?.sort_order;
+          if (typeof currentSortOrder !== "number" || currentSortOrder < insertPosition) return [activityId, patch];
+          return [activityId, { ...patch, sort_order: currentSortOrder + 1 }];
+        }),
+      ),
+    );
+    setOptimisticAddedActivities((current) => {
+      const dayActivities = current[dayId] ?? [];
+      const shiftedDayActivities = dayActivities.map((activity) => (activity.sort_order >= insertPosition ? { ...activity, sort_order: activity.sort_order + 1 } : activity));
+      return { ...current, [dayId]: [...shiftedDayActivities, optimisticActivity] };
+    });
+    setDraftOrderByDay((current) => {
+      const existingOrder = current[dayId] ?? currentActivities.map((activity) => activity.id);
+      const nextOrder = [...existingOrder];
+      nextOrder.splice(insertPosition, 0, optimisticActivity.id);
+      return { ...current, [dayId]: nextOrder };
+    });
+    setAddingActivityAt(null);
     after();
 
     await addActivityAction(formData);
@@ -967,7 +983,17 @@ export function V0ItineraryShell({
                 <div className="flex min-w-0 items-start justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-xs font-medium uppercase tracking-wide text-primary">Day {activeDay?.day_number ?? 1}</p>
-                    <h2 className="mt-1 text-xl font-semibold leading-tight">{activeDay?.title || `Day ${activeDay?.day_number ?? 1}`}</h2>
+                    {editingDay && activeDay && dayEditFormId ? (
+                      <input
+                        form={dayEditFormId}
+                        name="title"
+                        defaultValue={activeDay.title ?? ""}
+                        placeholder="Day title"
+                        className="mt-1 w-full rounded-md border border-border bg-background/70 px-2 py-1 text-xl font-semibold leading-tight outline-none focus:border-primary"
+                      />
+                    ) : (
+                      <h2 className="mt-1 text-xl font-semibold leading-tight">{activeDay?.title || `Day ${activeDay?.day_number ?? 1}`}</h2>
+                    )}
                     <p className="mt-1 text-sm text-muted-foreground">{formatDaySummaryMeta(activeDay, activeDayStats)}</p>
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
@@ -998,19 +1024,26 @@ export function V0ItineraryShell({
                     ) : null}
                   </div>
                 </div>
-                {activeDayStats.stops ? (
+                {editingDay && activeDay && dayEditFormId ? (
+                  <textarea
+                    form={dayEditFormId}
+                    name="summary"
+                    defaultValue={activeDay.summary ?? ""}
+                    placeholder="Day summary"
+                    rows={2}
+                    className="mt-3 w-full resize-y rounded-lg border border-border bg-background/70 px-3 py-2 text-sm leading-6 text-muted-foreground outline-none focus:border-primary"
+                  />
+                ) : activeDayStats.stops ? (
                   activeDay?.summary ? <p className="mt-3 text-sm leading-6 text-muted-foreground">{activeDay.summary}</p> : null
                 ) : (
                   <p className="mt-3 text-sm leading-6 text-muted-foreground">Add places or regenerate this day.</p>
                 )}
                 {isEditing && activeDay ? (
                   editingDay ? (
-                    <form action={saveDay} className="mt-4 grid gap-3">
+                    <form id={dayEditFormId} action={saveDay} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
                       <input type="hidden" name="itineraryId" value={itinerary.id} />
                       <input type="hidden" name="dayId" value={activeDay.id} />
-                      <input name="title" defaultValue={activeDay.title ?? ""} placeholder="Day title" className="rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
-                      <textarea name="summary" defaultValue={activeDay.summary ?? ""} placeholder="Day summary" rows={3} className="rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
-                      <input name="date" type="date" defaultValue={activeDay.date ?? ""} className="rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary" />
+                      <input name="date" type="date" defaultValue={activeDay.date ?? ""} className="min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary sm:mr-auto" />
                       <div className="flex justify-end gap-2">
                         <Button type="button" variant="outline" size="sm" onClick={() => setEditingDay(false)}>Cancel</Button>
                         <Button type="submit" size="sm">Save day</Button>
@@ -1020,46 +1053,84 @@ export function V0ItineraryShell({
                 ) : null}
               </section>
 
-              <div className="relative space-y-2 before:absolute before:bottom-6 before:left-[18px] before:top-6 before:w-px before:bg-border">
+              <div className={cn("relative space-y-2", activities.length ? "before:absolute before:bottom-6 before:left-[18px] before:top-6 before:w-px before:bg-border" : null)}>
                 <DndContext id={`itinerary-activities-${itinerary.id}`} sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                   <SortableContext items={activities.map((activity) => activity.id)} strategy={verticalListSortingStrategy}>
                     {activities.map((activity, index) => (
-                      <SortableActivityBlock
-                        key={activity.id}
-                        activity={activity}
-                        index={index}
-                        disabled={!isEditing}
-                        isSelected={selectedActivityId === activity.id}
-                        selectedDetails={selectedActivityId === activity.id ? selectedActivityDetails : null}
-                        showStaticHours={demo}
-                        isEditing={isEditing}
-                        itineraryId={itinerary.id}
-                        refSetter={(node) => {
-                          cardRefs.current[activity.id] = node;
-                        }}
-                        onSelect={() => selectActivity(activity.id)}
-                        isConfirmingDelete={confirmActivityDeleteId === activity.id}
-                        onConfirmDelete={() => setConfirmActivityDeleteId(activity.id)}
-                        onCancelDelete={() => setConfirmActivityDeleteId(null)}
-                        onOpenAi={() => setActiveAiModal({ scope: "activity", activityId: activity.id })}
-                        deleteActivity={deleteActivityOptimistically}
-                      >
-                        {index < activities.length - 1 ? (
-                          <WalkingConnector
-                            mode={getTransferMode(activity, activities[index + 1], getTransferEstimate(activity, activities[index + 1], activeDay?.transfer_estimates))}
-                            minutes={getTransferMinutes(activity, activities[index + 1], activeDay?.transfer_estimates)}
+                      <Fragment key={activity.id}>
+                        {isEditing && activeDay && normalizedAddingActivityAt === index ? (
+                          <ActivityCreator
+                            itineraryId={itinerary.id}
+                            dayId={activeDay.id}
+                            destination={displayDestination}
+                            insertPosition={index}
+                            emptyDay={false}
+                            onClose={() => setAddingActivityAt(null)}
+                            addActivity={addActivityOptimistically}
                           />
                         ) : null}
-                      </SortableActivityBlock>
+                        {isEditing && activeDay && index === 0 && normalizedAddingActivityAt !== 0 ? (
+                          <ActivityInsertionSlot
+                            label="Add stop"
+                            disabled={!canAddActivity}
+                            onClick={() => setAddingActivityAt(0)}
+                          />
+                        ) : null}
+                        <SortableActivityBlock
+                          activity={activity}
+                          index={index}
+                          disabled={!isEditing}
+                          isSelected={selectedActivityId === activity.id}
+                          selectedDetails={selectedActivityId === activity.id ? selectedActivityDetails : null}
+                          showStaticHours={demo}
+                          isEditing={isEditing}
+                          itineraryId={itinerary.id}
+                          refSetter={(node) => {
+                            cardRefs.current[activity.id] = node;
+                          }}
+                          onSelect={() => selectActivity(activity.id)}
+                          isConfirmingDelete={confirmActivityDeleteId === activity.id}
+                          onConfirmDelete={() => setConfirmActivityDeleteId(activity.id)}
+                          onCancelDelete={() => setConfirmActivityDeleteId(null)}
+                          onOpenAi={() => setActiveAiModal({ scope: "activity", activityId: activity.id })}
+                          deleteActivity={deleteActivityOptimistically}
+                        >
+                          {index < activities.length - 1 ? (
+                            <>
+                              <WalkingConnector
+                                mode={getTransferMode(activity, activities[index + 1], getTransferEstimate(activity, activities[index + 1], activeDay?.transfer_estimates))}
+                                minutes={getTransferMinutes(activity, activities[index + 1], activeDay?.transfer_estimates)}
+                              />
+                              {isEditing && activeDay && normalizedAddingActivityAt === index + 1 ? (
+                                <ActivityCreator
+                                  itineraryId={itinerary.id}
+                                  dayId={activeDay.id}
+                                  destination={displayDestination}
+                                  insertPosition={index + 1}
+                                  emptyDay={false}
+                                  onClose={() => setAddingActivityAt(null)}
+                                  addActivity={addActivityOptimistically}
+                                />
+                              ) : isEditing && activeDay ? (
+                                <ActivityInsertionSlot
+                                  label="Add stop"
+                                  disabled={!canAddActivity}
+                                  onClick={() => setAddingActivityAt(index + 1)}
+                                />
+                              ) : null}
+                            </>
+                          ) : null}
+                        </SortableActivityBlock>
+                      </Fragment>
                     ))}
                   </SortableContext>
                 </DndContext>
 
-                {!activities.length ? (
+                {!activities.length && normalizedAddingActivityAt === null ? (
                   <div className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
                     <p>No activities saved for this day yet.</p>
-                    {isEditing && activeDay && !addingActivity ? (
-                      <Button type="button" size="sm" onClick={() => setAddingActivity(true)} className="mt-4 bg-amber-400 text-black hover:bg-amber-300">
+                    {isEditing && activeDay ? (
+                      <Button type="button" size="sm" onClick={() => setAddingActivityAt(0)} className="mt-4 bg-amber-400 text-black hover:bg-amber-300">
                         <Plus className="h-4 w-4" />
                         Add activity
                       </Button>
@@ -1068,15 +1139,29 @@ export function V0ItineraryShell({
                 ) : null}
 
                 {isEditing && activeDay ? (
-                  addingActivity ? (
-                    <ActivityCreator itineraryId={itinerary.id} dayId={activeDay.id} destination={displayDestination} onClose={() => setAddingActivity(false)} addActivity={addActivityOptimistically} />
+                  normalizedAddingActivityAt !== null && !activities.length ? (
+                    <ActivityCreator itineraryId={itinerary.id} dayId={activeDay.id} destination={displayDestination} insertPosition={0} emptyDay onClose={() => setAddingActivityAt(null)} addActivity={addActivityOptimistically} />
                   ) : activities.length ? (
-                    <div className="pl-11">
-                      <button type="button" disabled={!canAddActivity} onClick={() => setAddingActivity(true)} className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-amber-500/25 bg-amber-500/5 py-4 text-sm text-amber-200 transition-colors hover:border-amber-500/50 hover:bg-amber-500/10 disabled:cursor-not-allowed disabled:opacity-50">
-                        <Plus className="h-4 w-4" />
-                        {canAddActivity ? "Add activity" : `Maximum ${maxActivitiesPerDay} activities`}
-                      </button>
-                    </div>
+                    <>
+                      {normalizedAddingActivityAt === activities.length ? (
+                        <ActivityCreator
+                          itineraryId={itinerary.id}
+                          dayId={activeDay.id}
+                          destination={displayDestination}
+                          insertPosition={activities.length}
+                          emptyDay={false}
+                          onClose={() => setAddingActivityAt(null)}
+                          addActivity={addActivityOptimistically}
+                        />
+                      ) : null}
+                      {normalizedAddingActivityAt !== activities.length ? (
+                        <ActivityInsertionSlot
+                          label="Add stop"
+                          disabled={!canAddActivity}
+                          onClick={() => setAddingActivityAt(activities.length)}
+                        />
+                      ) : null}
+                    </>
                   ) : null
                 ) : null}
               </div>
@@ -1098,7 +1183,13 @@ export function V0ItineraryShell({
                 setSelectedPoi(null);
                 setSelectedPoiDetails(null);
               }}
-              emptyLabel={activeDay ? `No mapped stops for Day ${activeDay.day_number}. Add coordinates or refresh places to map this day.` : "No mapped stops for this day."}
+              emptyLabel={
+                activeDay
+                  ? activities.length === 0
+                    ? `Day ${activeDay.day_number} has no stops yet.`
+                    : `No mapped stops for Day ${activeDay.day_number} yet.`
+                  : "No stops to map yet."
+              }
             />
             <div className="pointer-events-none absolute left-4 top-4 max-w-[260px] rounded-xl border border-white/10 bg-black/75 px-4 py-3 text-white shadow-xl backdrop-blur-md">
               <p className="text-xs font-medium uppercase tracking-wide text-primary">Selected day map</p>
@@ -1716,6 +1807,22 @@ function PoiDetailsCard({
   );
 }
 
+function ActivityInsertionSlot({ label, disabled, onClick }: { label: string; disabled: boolean; onClick: () => void }) {
+  return (
+    <div className="pl-11">
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={onClick}
+        className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-amber-500/25 bg-amber-500/5 py-3 text-sm font-semibold text-amber-200 transition-colors hover:border-amber-500/50 hover:bg-amber-500/10 disabled:cursor-not-allowed disabled:opacity-45"
+      >
+        <Plus className="h-4 w-4" />
+        {disabled ? "Day full" : label}
+      </button>
+    </div>
+  );
+}
+
 function WalkingConnector({ mode, minutes }: { mode: ActivityTransferEstimate["travel_mode"] | null; minutes: number | null }) {
   const modeLabel = mode === "transit" ? "by transit" : mode === "driving" ? "drive" : "walk";
 
@@ -2136,6 +2243,9 @@ function AiActionModal({
         response = await regenerateTrip({ itineraryId: itinerary.id, dayCountMode: "current" });
       } else if (action === "generate_title_suggestions") {
         response = await generateTripTitleSuggestions({ itineraryId: itinerary.id });
+      } else if (action === "generate_day_title_description_suggestions") {
+        if (modal.scope !== "day") throw new Error("Select a day first.");
+        response = await generateDayTitleDescriptionSuggestions({ itineraryId: itinerary.id, dayId: modal.dayId });
       } else if (action === "regenerate_day") {
         if (modal.scope !== "day") throw new Error("Select a day first.");
         response = await regenerateDay({ itineraryId: itinerary.id, dayId: modal.dayId });
@@ -2169,7 +2279,7 @@ function AiActionModal({
       }
 
       setRun(response.run);
-      if (response.run.payload.kind === "title_suggestions") {
+      if (response.run.payload.kind === "title_suggestions" || response.run.payload.kind === "day_title_description_suggestions") {
         setSelectionId(response.run.payload.suggestions[0]?.id);
       } else if (response.run.payload.kind === "activity_replacement") {
         setSelectionId(response.run.payload.candidates[0]?.id);
@@ -2222,6 +2332,7 @@ function AiActionModal({
         ? [{ id: "generate_title_suggestions", title: "Generate new trip title", description: "Suggest alternative titles from the destination, dates, days, and stops." }]
         : modal.scope === "day"
           ? [
+              { id: "generate_day_title_description_suggestions", title: "Generate new day title and description", description: "Suggest alternative day copy without changing stops, dates, or mapped places." },
               { id: "regenerate_day", title: "Regenerate day", description: "Create a replacement preview for only the selected day." },
               { id: "relax_day", title: "Make day more relaxed", description: "Reduce intensity while keeping the day coherent." },
               { id: "pack_day", title: "Make day more packed", description: "Add or replace stops up to the daily limit." },
@@ -2286,7 +2397,16 @@ function AiActionModal({
               <Button type="button" variant="outline" onClick={closeModal} disabled={applying}>
                 Cancel
               </Button>
-              <Button type="button" onClick={applyPreview} disabled={applying || (run.payload.kind === "activity_replacement" && !selectionId) || (run.payload.kind === "title_suggestions" && !selectionId)}>
+              <Button
+                type="button"
+                onClick={applyPreview}
+                disabled={
+                  applying ||
+                  (run.payload.kind === "activity_replacement" && !selectionId) ||
+                  (run.payload.kind === "title_suggestions" && !selectionId) ||
+                  (run.payload.kind === "day_title_description_suggestions" && !selectionId)
+                }
+              >
                 {applying ? "Applying..." : "Apply preview"}
               </Button>
             </div>
@@ -2326,6 +2446,31 @@ function AiPreviewContent({
             >
               <span className="block text-sm font-semibold">{suggestion.title}</span>
               {suggestion.rationale ? <span className="mt-1 block text-xs leading-5 text-muted-foreground">{suggestion.rationale}</span> : null}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (payload.kind === "day_title_description_suggestions") {
+    return (
+      <div>
+        <p className="text-sm font-semibold">Choose a day title and description</p>
+        <div className="mt-3 grid gap-2">
+          {payload.suggestions.map((suggestion) => (
+            <button
+              key={suggestion.id}
+              type="button"
+              onClick={() => onSelectionChange(suggestion.id)}
+              className={cn(
+                "rounded-xl border px-3 py-3 text-left transition-colors",
+                selectionId === suggestion.id ? "border-primary bg-primary/10 text-foreground" : "border-border bg-card hover:border-primary/40",
+              )}
+            >
+              <span className="block text-sm font-semibold">{suggestion.title}</span>
+              <span className="mt-1 block text-xs leading-5 text-muted-foreground">{suggestion.summary}</span>
+              {suggestion.rationale ? <span className="mt-2 block text-xs leading-5 text-muted-foreground">{suggestion.rationale}</span> : null}
             </button>
           ))}
         </div>
@@ -2423,25 +2568,13 @@ function AiDayPreview({ day }: { day: { dayNumber: number; title: string; summar
 }
 
 function AiActivityPreview({ activity, index }: { activity: ResolvedAiActivity; index?: number }) {
-  const statusLabel =
-    activity.placeStatus === "resolved"
-      ? "Google Place resolved"
-      : activity.placeStatus === "needs_place_selection"
-        ? "Needs place selection"
-        : "Unmapped text stop";
-
   return (
     <div className="min-w-0">
-      <div className="flex min-w-0 items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-semibold">
-            {typeof index === "number" ? `${index + 1}. ` : null}
-            {activity.title}
-          </p>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">{activity.description}</p>
-        </div>
-        <span className={cn("shrink-0 rounded-full border px-2 py-1 text-[10px] font-medium", activity.placeStatus === "resolved" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200" : "border-amber-500/30 bg-amber-500/10 text-amber-200")}>{statusLabel}</span>
-      </div>
+      <p className="text-sm font-semibold">
+        {typeof index === "number" ? `${index + 1}. ` : null}
+        {activity.title}
+      </p>
+      <p className="mt-1 text-xs leading-5 text-muted-foreground">{activity.description}</p>
       <div className="mt-2 flex flex-wrap gap-1.5 text-[11px] text-muted-foreground">
         <span className={CATEGORY_CHIP_CLASS}>{activity.category}</span>
         {activity.estimatedDurationMinutes ? <span className="rounded-full bg-secondary px-2 py-1">{activity.estimatedDurationMinutes} min</span> : null}
@@ -2792,6 +2925,14 @@ type ActivityPlaceSuggestion = {
   secondaryText: string | null;
 };
 
+function createAutocompleteSessionToken() {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID();
+  }
+
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 function ActivityPlaceAutocomplete({ activity, destination, required }: { activity?: ItineraryActivity; destination: string; required: boolean }) {
   const initialDescription = [activity?.place_name, activity?.address].filter(Boolean).join(", ");
   const initialPlaceId = activity?.google_place_id ?? "";
@@ -2811,6 +2952,7 @@ function ActivityPlaceAutocomplete({ activity, destination, required }: { activi
   const [hasSearched, setHasSearched] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [attemptedSubmit, setAttemptedSubmit] = useState(false);
+  const [sessionToken, setSessionToken] = useState(() => createAutocompleteSessionToken());
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const selectedDescription = selectedPlace ? [selectedPlace.label, selectedPlace.secondaryText].filter(Boolean).join(", ") : "";
@@ -2830,6 +2972,7 @@ function ActivityPlaceAutocomplete({ activity, destination, required }: { activi
   function handleValueChange(nextValue: string) {
     if (selectedPlace && nextValue !== selectedDescription) {
       setSelectedPlace(null);
+      setSessionToken(createAutocompleteSessionToken());
     }
 
     if (nextValue.trim().length < 2) {
@@ -2853,7 +2996,13 @@ function ActivityPlaceAutocomplete({ activity, destination, required }: { activi
       setIsLoading(true);
 
       try {
-        const response = await fetch(`/api/places/autocomplete?kind=place&q=${encodeURIComponent(trimmedValue)}&scope=${encodeURIComponent(destination)}`, {
+        const params = new URLSearchParams({
+          kind: "place",
+          q: trimmedValue,
+          scope: destination,
+          sessionToken,
+        });
+        const response = await fetch(`/api/places/autocomplete?${params.toString()}`, {
           signal: controller.signal,
         });
         const payload = (await response.json()) as { suggestions?: ActivityPlaceSuggestion[] };
@@ -2881,7 +3030,7 @@ function ActivityPlaceAutocomplete({ activity, destination, required }: { activi
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [destination, selectedDescription, selectedPlace, value]);
+  }, [destination, selectedDescription, selectedPlace, sessionToken, value]);
 
   useEffect(() => {
     function handlePointerDown(event: PointerEvent) {
@@ -2929,6 +3078,7 @@ function ActivityPlaceAutocomplete({ activity, destination, required }: { activi
     <Field label="Place" required={required}>
       <div ref={containerRef} className="relative">
         <input type="hidden" name="googlePlaceId" value={selectedPlace?.id ?? ""} />
+        <input type="hidden" name="googlePlaceSessionToken" value={sessionToken} />
         <input type="hidden" name="placeName" value={selectedPlace?.label ?? activity?.place_name ?? ""} />
         <input type="hidden" name="address" value={selectedPlace?.secondaryText ?? activity?.address ?? ""} />
         <input
@@ -2985,19 +3135,30 @@ function ActivityCreator({
   itineraryId,
   dayId,
   destination,
+  insertPosition,
+  emptyDay,
   onClose,
   addActivity,
 }: {
   itineraryId: string;
   dayId: string;
   destination: string;
+  insertPosition: number;
+  emptyDay: boolean;
   onClose: () => void;
   addActivity: (formData: FormData, after: () => void) => Promise<void>;
 }) {
   return (
-    <form action={(formData) => addActivity(formData, onClose)} className="ml-11 grid max-w-[calc(100%-2.75rem)] gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/[0.03] p-4">
+    <form
+      action={(formData) => addActivity(formData, onClose)}
+      className={cn(
+        "grid gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/[0.03] p-4",
+        emptyDay ? "w-full" : "ml-11 max-w-[calc(100%-2.75rem)]",
+      )}
+    >
       <input type="hidden" name="itineraryId" value={itineraryId} />
       <input type="hidden" name="dayId" value={dayId} />
+      <input type="hidden" name="insertPosition" value={insertPosition} />
       <ActivityFields destination={destination} />
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" size="sm" onClick={onClose}>Cancel</Button>

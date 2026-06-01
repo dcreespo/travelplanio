@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { buildGooglePlacePhotoMediaUrl } from "@/lib/places/google";
+import { fetchGooglePlacePhotoMedia } from "@/lib/google/gateway";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const SIZE_PRESETS = {
@@ -28,8 +28,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   }
 
   try {
-    const providerResponse = await fetch(buildGooglePlacePhotoMediaUrl(image.provider_photo_name, maxWidthPx), {
-      next: { revalidate: 3600 },
+    const providerResponse = await fetchGooglePlacePhotoMedia({
+      photoName: image.provider_photo_name,
+      maxWidthPx,
+      context: {
+        source: "photoMedia.render",
+        requestId: id,
+      },
+      revalidate: 3600,
     });
 
     if (!providerResponse.ok || !providerResponse.body) {

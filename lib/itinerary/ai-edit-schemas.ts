@@ -8,6 +8,7 @@ export const aiEditScopeSchema = z.enum(["trip", "title", "day", "activity"]);
 export const aiEditActionSchema = z.enum([
   "regenerate_trip",
   "generate_title_suggestions",
+  "generate_day_title_description_suggestions",
   "regenerate_day",
   "relax_day",
   "pack_day",
@@ -27,6 +28,18 @@ export const titleSuggestionSchema = z.object({
 export const titleSuggestionsPreviewSchema = z.object({
   kind: z.literal("title_suggestions"),
   suggestions: z.array(titleSuggestionSchema).min(1).max(6),
+});
+
+export const dayTitleDescriptionSuggestionSchema = z.object({
+  id: z.string().min(1),
+  title: z.string().trim().min(1).max(180),
+  summary: z.string().trim().min(1).max(900),
+  rationale: z.string().trim().max(240).optional(),
+});
+
+export const dayTitleDescriptionSuggestionsPreviewSchema = z.object({
+  kind: z.literal("day_title_description_suggestions"),
+  suggestions: z.array(dayTitleDescriptionSuggestionSchema).min(1).max(6),
 });
 
 export const aiPlaceSchema = z.object({
@@ -111,6 +124,7 @@ export const activityDetailAdjustmentPreviewSchema = z.object({
 
 export const aiEditPreviewPayloadSchema = z.discriminatedUnion("kind", [
   titleSuggestionsPreviewSchema,
+  dayTitleDescriptionSuggestionsPreviewSchema,
   dayReplacementPreviewSchema,
   tripReplacementPreviewSchema,
   activityReplacementPreviewSchema,

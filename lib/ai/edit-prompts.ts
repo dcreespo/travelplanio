@@ -2,14 +2,15 @@ import type { ItineraryActivity, ItineraryDay, ItineraryViewModel } from "@/comp
 import type { AiEditAction } from "@/lib/itinerary/ai-edit-schemas";
 
 export const aiEditPromptVersions: Record<AiEditAction, string> = {
-  regenerate_trip: "travelplanio-trip-regenerate-v1",
+  regenerate_trip: "travelplanio-trip-regenerate-v2",
   generate_title_suggestions: "travelplanio-title-suggestions-v1",
-  regenerate_day: "travelplanio-day-regenerate-v1",
-  relax_day: "travelplanio-day-pace-v1",
-  pack_day: "travelplanio-day-pace-v1",
-  reduce_walking: "travelplanio-day-pace-v1",
-  replace_activity: "travelplanio-activity-replacement-v1",
-  nearby_activity_alternative: "travelplanio-activity-replacement-v1",
+  generate_day_title_description_suggestions: "travelplanio-day-title-description-v1",
+  regenerate_day: "travelplanio-day-regenerate-v2",
+  relax_day: "travelplanio-day-pace-v2",
+  pack_day: "travelplanio-day-pace-v2",
+  reduce_walking: "travelplanio-day-pace-v2",
+  replace_activity: "travelplanio-activity-replacement-v2",
+  nearby_activity_alternative: "travelplanio-activity-replacement-v2",
   shorten_activity: "travelplanio-activity-details-v1",
   make_activity_immersive: "travelplanio-activity-details-v1",
 };
@@ -60,6 +61,7 @@ Use English.
 Use real, specific places.
 Do not invent precise coordinates.
 Every activity needs a placeQuery that can be searched in Google Places.
+Leave googlePlaceId null unless you are copying an existing Google Place ID from the current itinerary context. Never guess or invent Google Place IDs.
 Use zero-based sortOrder values within the output day.
 activity type is "activity" for attractions and "meal" for lunch or dinner.
 timeSlot must be morning, lunch, afternoon, or dinner.`;
@@ -88,6 +90,34 @@ Titles should be specific to the destination, dates, day themes, and activity mi
 
 Current itinerary context:
 ${JSON.stringify(compactTrip(itinerary))}`;
+}
+
+export function buildDayTitleDescriptionSuggestionsPrompt(itinerary: ItineraryViewModel, day: ItineraryDay) {
+  const dayIndex = itinerary.days.findIndex((candidate) => candidate.id === day.id);
+  const neighboringDays = {
+    previous: dayIndex > 0 ? { dayNumber: itinerary.days[dayIndex - 1].day_number, title: itinerary.days[dayIndex - 1].title, summary: itinerary.days[dayIndex - 1].summary } : null,
+    next: dayIndex >= 0 && dayIndex < itinerary.days.length - 1 ? { dayNumber: itinerary.days[dayIndex + 1].day_number, title: itinerary.days[dayIndex + 1].title, summary: itinerary.days[dayIndex + 1].summary } : null,
+  };
+
+  return `Generate alternative day titles and descriptions for one selected Travelplanio itinerary day.
+
+Return 3 to 6 suggestions. Do not change itinerary content.
+Titles and descriptions should be specific to the destination, selected day date, activity mix, and neighboring-day context.
+
+Hard constraints:
+- Preserve trip destination: ${itinerary.destination}
+- Apply only to Day ${day.day_number}.
+- Do not change the date, activities, activity order, mapped place data, coordinates, Google Place IDs, photos, or other days.
+- If the selected day has no activities, use the destination, day number, date, current title, current summary, and neighboring-day context to suggest useful draft copy.
+
+Trip context:
+${JSON.stringify({ id: itinerary.id, title: itinerary.title, destination: itinerary.destination, startDate: itinerary.start_date, endDate: itinerary.end_date, dayCount: itinerary.days.length })}
+
+Neighboring days:
+${JSON.stringify(neighboringDays)}
+
+Selected day:
+${JSON.stringify(compactDay(day))}`;
 }
 
 export function buildDayRegenerationPrompt(itinerary: ItineraryViewModel, day: ItineraryDay, action: Extract<AiEditAction, "regenerate_day" | "relax_day" | "pack_day" | "reduce_walking">) {

@@ -16,6 +16,7 @@ import {
   aiActivityCandidateSchema,
   activityDetailAdjustmentPreviewSchema,
   activityReplacementPreviewSchema,
+  dayTitleDescriptionSuggestionsPreviewSchema,
   dayReplacementPreviewSchema,
   titleSuggestionsPreviewSchema,
   tripReplacementPreviewSchema,
@@ -29,6 +30,7 @@ import {
   aiEditPromptVersions,
   buildActivityDetailPrompt,
   buildActivityReplacementPrompt,
+  buildDayTitleDescriptionSuggestionsPrompt,
   buildDayRegenerationPrompt,
   buildTitleSuggestionsPrompt,
   buildTripRegenerationPrompt,
@@ -88,6 +90,16 @@ const titleAiOutputSchema = z.object({
   suggestions: z.array(
     z.object({
       title: z.string().trim().min(1).max(160),
+      rationale: z.string().trim().max(240).optional(),
+    }),
+  ).min(1).max(6),
+});
+
+const dayTitleDescriptionAiOutputSchema = z.object({
+  suggestions: z.array(
+    z.object({
+      title: z.string().trim().min(1).max(180),
+      summary: z.string().trim().min(1).max(900),
       rationale: z.string().trim().max(240).optional(),
     }),
   ).min(1).max(6),
@@ -268,6 +280,15 @@ function requireActivity(itinerary: ItineraryViewModel, activityId: string) {
   throw new Error("Activity not found.");
 }
 
+function getKnownGooglePlaceIds(itinerary: ItineraryViewModel) {
+  return new Set(
+    itinerary.days
+      .flatMap((day) => day.activities)
+      .map((activity) => activity.google_place_id)
+      .filter((placeId): placeId is string => Boolean(placeId)),
+  );
+}
+
 function formatPlaceType(value: string | null | undefined) {
   return value ? value.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()) : null;
 }
@@ -301,6 +322,23 @@ async function assertPlaceNearDestination(place: { latitude: number | null; long
   }
 }
 
+async function getCandidatePlaceDetails(placeId: string, itinerary: ItineraryViewModel) {
+  try {
+    return await getGooglePlaceDetails(placeId, "en", undefined, {
+      source: "aiEdit.candidatePlaceDetails",
+      itineraryId: itinerary.id,
+      placeId,
+    });
+  } catch (error) {
+    console.warn("AI candidate Google Place ID could not be resolved. Falling back to text search.", {
+      placeId,
+      itineraryId: itinerary.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
 function candidateFromGeneratedActivity(activity: GeneratedActivity, sortOrder: number) {
   const placeQuery = [activity.place.name, activity.place.address].filter(Boolean).join(", ");
   return aiActivityCandidateSchema.parse({
@@ -325,12 +363,17 @@ function candidateFromGeneratedActivity(activity: GeneratedActivity, sortOrder: 
 }
 
 async function resolveCandidate(candidate: z.infer<typeof aiActivityCandidateSchema>, itinerary: ItineraryViewModel): Promise<ResolvedAiActivity> {
-  const placeId = candidate.place.googlePlaceId ?? null;
-  let placeDetails: GooglePlaceDetails | null = placeId ? await getGooglePlaceDetails(placeId, "en") : null;
+  const knownPlaceIds = getKnownGooglePlaceIds(itinerary);
+  const candidatePlaceId = candidate.place.googlePlaceId ?? null;
+  const placeId = candidatePlaceId && knownPlaceIds.has(candidatePlaceId) ? candidatePlaceId : null;
+  let placeDetails: GooglePlaceDetails | null = placeId ? await getCandidatePlaceDetails(placeId, itinerary) : null;
 
   if (!placeDetails) {
     const query = [candidate.placeQuery, candidate.place.name, candidate.place.address, itinerary.destination].filter(Boolean).join(", ");
-    const place = await findGooglePlace(query, "en");
+    const place = await findGooglePlace(query, "en", {
+      source: "aiEdit.candidateTextResolution",
+      itineraryId: itinerary.id,
+    });
     if (place?.id) {
       placeDetails = {
         placeId: place.id,
@@ -530,6 +573,29 @@ export async function generateTripTitleSuggestions(input: z.infer<typeof uuidInp
     });
 
     return createPreviewRun({ context, scope: "title", scopeId: null, action: "generate_title_suggestions", payload });
+  } catch (error) {
+    return fail(error);
+  }
+}
+
+export async function generateDayTitleDescriptionSuggestions(input: z.infer<typeof dayInputSchema>): Promise<AiEditActionResponse> {
+  try {
+    const { itineraryId, dayId } = dayInputSchema.parse(input);
+    const context = await requireEditorContext(itineraryId);
+    const day = requireDay(context.itinerary, dayId);
+    await assertCanUseAiEdit(context, "generate_day_title_description_suggestions");
+    const object = await generateWithGateway(dayTitleDescriptionAiOutputSchema, buildDayTitleDescriptionSuggestionsPrompt(context.itinerary, day));
+    const payload = dayTitleDescriptionSuggestionsPreviewSchema.parse({
+      kind: "day_title_description_suggestions",
+      suggestions: object.suggestions.map((suggestion, index) => ({
+        id: `day-copy-${index + 1}`,
+        title: suggestion.title,
+        summary: suggestion.summary,
+        rationale: suggestion.rationale,
+      })),
+    });
+
+    return createPreviewRun({ context, scope: "day", scopeId: dayId, action: "generate_day_title_description_suggestions", payload });
   } catch (error) {
     return fail(error);
   }
@@ -801,6 +867,16 @@ export async function applyAiEditRun(input: z.infer<typeof applyInputSchema>): P
       const selected = payload.suggestions.find((suggestion) => suggestion.id === selectionId) ?? payload.suggestions[0];
       if (!selected) throw new Error("Choose a title before applying.");
       const { error: updateError } = await context.supabase.from("itineraries").update({ title: selected.title }).eq("id", itineraryId).eq("owner_id", context.userId);
+      if (updateError) throw new Error(updateError.message);
+    } else if (payload.kind === "day_title_description_suggestions") {
+      if (scope !== "day" || !scopeId) throw new Error("Day title preview is missing its day scope.");
+      const selected = payload.suggestions.find((suggestion) => suggestion.id === selectionId) ?? payload.suggestions[0];
+      if (!selected) throw new Error("Choose a day title and description before applying.");
+      const { error: updateError } = await context.supabase
+        .from("itinerary_days")
+        .update({ title: selected.title, summary: selected.summary })
+        .eq("id", scopeId)
+        .eq("itinerary_id", itineraryId);
       if (updateError) throw new Error(updateError.message);
     } else if (payload.kind === "trip_replacement") {
       await applyTripReplacement(context.supabase, itineraryId, payload);

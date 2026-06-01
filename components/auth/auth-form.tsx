@@ -15,6 +15,7 @@ type AuthFormProps = {
   pendingItinerary?: {
     destination: string;
     destinationPlaceId: string;
+    destinationSessionToken?: string;
     startDate: string;
     endDate: string;
   } | null;
@@ -38,6 +39,7 @@ export function AuthForm({ action, mode, pendingItinerary, postAuthRedirect, onN
             <input type="hidden" name="postAuthIntent" value="generateItinerary" />
             <input type="hidden" name="pendingDestination" value={pendingItinerary.destination} />
             <input type="hidden" name="pendingDestinationPlaceId" value={pendingItinerary.destinationPlaceId} />
+            <input type="hidden" name="pendingDestinationSessionToken" value={pendingItinerary.destinationSessionToken ?? ""} />
             <input type="hidden" name="pendingStartDate" value={pendingItinerary.startDate} />
             <input type="hidden" name="pendingEndDate" value={pendingItinerary.endDate} />
           </>

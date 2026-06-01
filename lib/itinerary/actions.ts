@@ -14,7 +14,7 @@ import { getDictionary } from "@/lib/i18n/dictionaries";
 import { addDays, getRequestedItineraryDayCount } from "@/lib/itinerary/dates";
 import { generatedItinerarySchema, itineraryGenerationInputSchema, type ItineraryGenerationInput, type PersistedItinerary } from "@/lib/itinerary/schema";
 import { recomputeTransferEstimatesForDay } from "@/lib/itinerary/transfers";
-import { enrichItineraryPlaces, getGooglePlaceDestination } from "@/lib/places/google";
+import { enrichItineraryPlaces, findGooglePlace, getGooglePlaceDestination, isInvalidGooglePlaceIdError, type GooglePlaceDestination } from "@/lib/places/google";
 import { upsertGooglePlacePhotoForActivity } from "@/lib/places/photo-metadata";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -140,9 +140,48 @@ async function createGenerationRecord(userId: string, destination: string, start
   return data.id as string;
 }
 
+async function resolveDestinationForCreation(userId: string, input: ItineraryGenerationInput, source: string): Promise<GooglePlaceDestination | null> {
+  try {
+    const destination = await getGooglePlaceDestination(input.destinationPlaceId, "en", input.destinationSessionToken || undefined, {
+      source,
+      userId,
+    });
+
+    if (destination) {
+      return destination;
+    }
+  } catch (error) {
+    if (!isInvalidGooglePlaceIdError(error)) {
+      throw error;
+    }
+
+    console.warn("Selected destination Place ID is stale. Refreshing destination by text search.", {
+      source,
+      userId,
+      placeId: input.destinationPlaceId,
+    });
+  }
+
+  const refreshed = await findGooglePlace(input.destination, "en", {
+    source: `${source}.refreshByText`,
+    userId,
+  });
+
+  if (!refreshed?.id || !refreshed.displayName?.text) {
+    return null;
+  }
+
+  return {
+    placeId: refreshed.id,
+    label: refreshed.displayName.text,
+    secondaryText: refreshed.formattedAddress ?? null,
+    description: [refreshed.displayName.text, refreshed.formattedAddress].filter(Boolean).join(", "),
+  };
+}
+
 export async function createItineraryForUser(userId: string, input: ItineraryGenerationInput) {
   const supabase = await createSupabaseServerClient();
-  const validatedDestination = await getGooglePlaceDestination(input.destinationPlaceId, "en");
+  const validatedDestination = await resolveDestinationForCreation(userId, input, "create.destinationValidation");
 
   if (!validatedDestination) {
     throw new Error("Select a destination from the suggestions before generating an itinerary.");
@@ -272,7 +311,7 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
 
 export async function createBlankItineraryForUser(userId: string, input: ItineraryGenerationInput) {
   const supabase = await createSupabaseServerClient();
-  const validatedDestination = await getGooglePlaceDestination(input.destinationPlaceId, "en");
+  const validatedDestination = await resolveDestinationForCreation(userId, input, "create.blankDestinationValidation");
 
   if (!validatedDestination) {
     throw new Error("Select a destination from the suggestions before creating an itinerary.");
@@ -327,6 +366,7 @@ export async function generateItineraryAction(_state: GenerateItineraryState, fo
   const input = itineraryGenerationInputSchema.safeParse({
     destination: formData.get("destination"),
     destinationPlaceId: formData.get("destinationPlaceId"),
+    destinationSessionToken: formData.get("destinationSessionToken"),
     startDate: formData.get("startDate"),
     endDate: formData.get("endDate"),
     locale: "en",
@@ -364,6 +404,7 @@ export async function createBlankItineraryAction(_state: GenerateItineraryState,
   const input = itineraryGenerationInputSchema.safeParse({
     destination: formData.get("destination"),
     destinationPlaceId: formData.get("destinationPlaceId"),
+    destinationSessionToken: formData.get("destinationSessionToken"),
     startDate: formData.get("startDate"),
     endDate: formData.get("endDate"),
     locale: "en",

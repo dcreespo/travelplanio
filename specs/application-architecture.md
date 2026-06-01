@@ -21,8 +21,8 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Use Stripe-hosted Customer Portal for payment methods, invoices, cancellation, and subscription management.
 - Use webhook-backed local billing state for entitlements.
 - Use Places API New from server-side code for destination autocomplete, selected-place validation, manual activity place validation, place search, POI discovery, photo metadata, and enrichment.
-- Use Google Routes from server-side code for cached transfer-time estimates between consecutive itinerary stops.
 - Use Google Maps JavaScript API client-side for interactive itinerary map rendering.
+- Route server-side Google Places and Place Photos calls through a single Google gateway that owns field masks, SKU labels, structured logging, request dedupe, rate limits, and kill-switch checks.
 - Use a single dark Google Maps style that fits the v0 UI.
 
 ## Security Requirements
@@ -31,6 +31,8 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - AI provider credentials and Gateway credentials are never exposed to client code.
 - Google Places API keys are restricted and used server-side for privileged requests where possible.
 - Places API New requests use explicit `X-Goog-FieldMask` values and do not use wildcard field masks in production code.
+- Google gateway logs include endpoint, source flow, field mask, estimated SKU tier, status, latency, result count, and safe user/trip context without raw search text.
+- Google integrations expose environment kill switches for Places, Place Photos, rich place details, POI discovery, and browser maps.
 - Google Maps JavaScript API uses a browser-safe, referrer-restricted public key such as `NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY`.
 - AI output is validated with Zod before saving.
 - AI edit output is validated with Zod before being stored as a preview or applied to itinerary tables.
@@ -57,7 +59,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - `/app?tab=create`: authenticated itinerary generation form inside the dashboard shell for redirects that must open Create directly.
 - `/trip-pass`: public explanation page for the existing-itinerary-only Trip Pass model. It sends users to create a trip or choose an owned trip to unlock; it never starts checkout without an itinerary.
 - `/app/itineraries/[id]`: editable owner itinerary view using the v0 trip layout and existing map implementation.
-- `/api/places/autocomplete`: server-side Places API New autocomplete/text-search proxy for destination and activity suggestions.
+- `/api/places/autocomplete`: server-side Places API New autocomplete proxy for destination and activity suggestions, including session-token forwarding.
 - `/api/places/pois`: server-side Places API New nearby/text/details proxy for itinerary map POI discovery and selected POI detail cards.
 - `/api/places/photo`: server-side Places API New photo redirect helper for transient POI detail photos.
 - `/api/stripe/webhook`: Stripe webhook endpoint that verifies signatures and updates local billing entitlements.
@@ -91,7 +93,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - `PasswordUpdateForm`: password update form for active Supabase recovery sessions.
 - `ItineraryGenerationForm`: destination and optional date input.
 - `DestinationAutocomplete`: shared destination input with debounced server-side Google Places suggestions and required selected-place state.
-- `ActivityPlaceAutocomplete`: itinerary edit-mode place input with debounced server-side Google Places text-search suggestions scoped to the trip destination and required selected-place state for new or changed activity places.
+- `ActivityPlaceAutocomplete`: itinerary edit-mode place input with debounced server-side Places API New autocomplete suggestions scoped to the trip destination and required selected-place state for new or changed activity places.
 - `DatePickerField`: shared custom date picker for optional start and end dates, using hidden ISO date fields for server actions.
 - `GenerationOverlay`: full-screen authenticated itinerary-generation loading experience.
 - `V0ItineraryShell`: premium itinerary workspace with selected-day state, selected-activity state, contextual owner/read-only controls, day tabs, activity timeline, and responsive plan/map switching.
@@ -111,7 +113,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Signed-out visitors who submit generation are prompted with the auth modal, and pending destination/date data is submitted with sign-up or sign-in.
 - Authenticated user submits destination and optional date range.
 - Server validates request and determines itinerary day count.
-- Server resolves the selected destination through Places API New details and uses that verified destination label for the AI prompt and saved itinerary.
+- Server resolves the selected destination through Places API New details using the destination autocomplete session token when available and uses that verified destination label for the AI prompt and saved itinerary.
 - Server calls Vercel AI SDK through Vercel AI Gateway using the configured Gemini model.
 - AI is instructed to return only JSON matching the itinerary schema.
 - Server validates the response with Zod.
@@ -119,11 +121,11 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Server stores itinerary, days, activities, and generation metadata in Supabase.
 - Client renders the saved itinerary from database data, not raw AI output.
 - Image fields in the v0 UI render Google Places Photos when activity photo metadata is available, with local default travel imagery as fallback.
-- Owner actions update itinerary title, day metadata, activity ordering, day counts, and activity counts through server actions with ownership checks. Activity add actions validate selected Google Places IDs server-side and persist place IDs, addresses, coordinates, provider payloads, and photo metadata when available. Activity details are provider-backed and are not manually edited in the first version.
+- Owner actions update itinerary title, day metadata, activity ordering, day counts, and activity counts through server actions with ownership checks. Activity add actions validate selected Google Places IDs server-side with minimal details and persist place IDs, addresses, coordinates, provider payloads, and photo metadata when available. Rich Google details are fetched only for explicit detail-card interactions when enabled. Activity details are provider-backed and are not manually edited in the first version.
 - Owner and editor collaborator actions update itinerary title, day metadata, activity ordering, day counts, and activity counts through server actions with role-aware access checks. Owner-only actions keep ownership checks.
 - Collaboration invite actions only target existing Travelplanio users, prevent self-invites and duplicate collaborator rows, and do not send email or create pending invites.
 - AI actions on collaborative trips pass through a server-side entitlement boundary based on owner/trip entitlement when billing exists; before billing exists, this boundary is explicit and non-mutating.
-- Owner AI edit actions generate structured previews for trip regeneration, title suggestions, day edits, and activity edits. Destructive previews are applied only after explicit confirmation and use the same ownership, Google Places, photo metadata, transfer estimate, and revalidation patterns as manual edits.
+- Owner AI edit actions generate structured previews for trip regeneration, trip title suggestions, selected-day title and description suggestions, day edits, and activity edits. Day title and description suggestions update only `itinerary_days.title` and `itinerary_days.summary` and do not call Google Places. Destructive previews are applied only after explicit confirmation and use the same ownership, Google Places, photo metadata, transfer recalculation, and revalidation patterns as manual edits.
 - Owner POI add-to-trip actions validate the selected Google Place server-side, enforce ownership and day activity limits, append the place as a normal activity, and persist Google Places photo metadata when available.
 - Billing checkout actions lazily create Stripe Customers, create Stripe-hosted Checkout Sessions, and redirect users to Stripe.
 - Billing portal actions create Stripe Customer Portal sessions and redirect users to Stripe.
@@ -142,7 +144,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Itinerary map rendering is driven by explicit selected-day map points from the workspace shell, not by all itinerary days internally.
 - Native Google POIs are displayed by the Google Maps base map; selecting a POI uses the server-side POI details route by place ID and does not require viewport polling.
 - Day switching updates map markers, route polylines, bounds fitting, and selected activity state. Manual map panning does not automatically snap back to the route; the workspace exposes an explicit center-route control. Bounds fitting is single-pass and should not create a visible zoom bounce.
-- Consecutive activity transfer estimates are cached in `activity_transfer_estimates` and recomputed after activity add, delete, and reorder operations.
+- Consecutive activity travel times are derived from coordinate-based approximate calculations in the itinerary UI. Server recompute hooks clear stale persisted transfer estimate rows after activity add, delete, and reorder operations so the UI uses the current ordered coordinates.
 - The Google Maps instance should not depend on application theme changes because the first version has no user-facing theme switching.
 - Google Maps initialization waits until the map container has non-zero dimensions and retries route fitting when the map becomes visible.
 - If a generated place cannot be confidently matched, save the textual place data and allow later user correction.

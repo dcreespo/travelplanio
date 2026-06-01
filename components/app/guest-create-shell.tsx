@@ -52,6 +52,7 @@ export function GuestCreateShell({
     openAuthModal("signup", {
       destination: selectedDestination.description,
       destinationPlaceId: selectedDestination.placeId,
+      destinationSessionToken: selectedDestination.sessionToken,
       startDate,
       endDate,
     });

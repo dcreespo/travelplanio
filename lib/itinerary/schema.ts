@@ -71,6 +71,7 @@ export const itineraryGenerationInputSchema = z
   .object({
     destination: z.string().trim().min(2).max(120),
     destinationPlaceId: z.string().trim().min(1),
+    destinationSessionToken: z.string().trim().optional().or(z.literal("")),
     startDate: z.string().date().optional().or(z.literal("")),
     endDate: z.string().date().optional().or(z.literal("")),
     locale: z.literal("en"),

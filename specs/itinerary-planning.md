@@ -32,22 +32,25 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - When the date-derived original day count and current itinerary day count differ, full-trip AI regeneration asks whether to regenerate with the original day count or the current day-tab count.
 - Full-trip AI regeneration consumes AI trip generation usage.
 - Users can edit day title, summary, and date.
+- Users can use permitted AI day tools to generate selected-day title and description suggestions, preview multiple options, and explicitly apply one option without changing activities, dates, mapped places, or other days.
 - Users can use permitted AI day tools on the selected day to preview regenerating the day, making it more relaxed, making it more packed, or reducing walking where route data makes that feasible.
 - Users can add days within their plan limit: 3 days on Free and 21 days on Trip Pass or Pro.
 - Users can delete days while at least 1 day remains.
 - Users can add activities until a day has 12 activities.
+- Users can add a manual activity before the first stop, between existing stops through the transfer-time row, or after the last stop.
 - Adding a manual activity requires selecting a Google Places suggestion. Users do not manually enter title, description, category, address, duration, phone, hours, website, or map fields; those fields are filled from Google Places when available.
 - Users cannot manually edit activity detail fields in the first version after the place-backed activity is created.
 - Users can delete activities through a two-step inline delete flow: first click changes the action to `Confirm delete`, and the second click removes the activity without opening a modal. Clicking elsewhere resets the confirmation state.
 - Users can use permitted AI activity tools to preview a replacement stop, a nearby alternative, or non-place detail changes such as shorter or more immersive visit guidance before applying them.
 - Users can reorder activities within the selected day with drag-and-drop.
+- Adding an activity at a specific insertion point shifts later activities in that day and refreshes the coordinate-based transfer-time display for the new order.
 - Users can view activities grouped by day in a premium itinerary workspace.
 - Users see compact trip-level header stats for total itinerary days, total stops, and approximate total time.
-- Approximate total time is derived from activity durations plus the same persisted transfer estimates displayed between consecutive stops. Missing transfer estimates contribute 0 minutes rather than blocking the total.
+- Approximate total time is derived from activity durations plus the same coordinate-based approximate transfer times displayed between consecutive stops. Missing coordinates contribute 0 transfer minutes rather than blocking the total.
 - Empty itinerary days still count as days, but contribute 0 stops and 0 minutes.
 - Users switch days with informative horizontally scrollable day tabs that show the day number plus secondary metadata such as weekday, flexible dates, stop count, or empty state.
 - Users scan selected-day activities through compact timeline-style stop cards.
-- Users see approximate travel time between consecutive activities. Persisted Google Routes estimates are preferred, with mode-aware labels for walking, transit, and driving. Coordinate-based walking estimates remain a non-blocking fallback.
+- Users see approximate travel time between consecutive activities from coordinate-based calculations with mode-aware labels for walking, transit, and driving. Google Routes is not called for these estimates.
 - The selected activity card has a stronger visual state and may expand to show richer detail or imagery.
 - Users can view selected-day activity locations and route order on a supporting map.
 - Owners and editor collaborators can discover nearby Google Places POIs on the itinerary map as a separate overlay from itinerary stop pins.
@@ -81,6 +84,7 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Invalid AI responses are rejected and not saved.
 - Destructive or large AI edits such as full-trip regeneration, day replacement, and activity replacement are previewed before the user explicitly applies them.
 - AI title suggestions update only the itinerary title selected by the user.
+- AI day title and description suggestions update only the selected day title and summary selected by the user.
 - AI activity detail adjustments do not change mapped place fields unless the selected action is explicitly replacement or nearby alternative.
 - The MVP uses Gemini 3.1 Flash Lite through Vercel AI Gateway.
 
@@ -89,10 +93,10 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Google Places is used for destination autocomplete, place search, and place enrichment.
 - Google Places place details are used server-side to validate selected destinations before generation.
 - Google Places place details are used server-side to validate manually added or changed activity places before persistence.
-- Manual activity place suggestions are scoped to the itinerary destination so users see places, landmarks, restaurants, and activities in the trip city rather than city-only autocomplete results.
+- Manual activity place suggestions use Places API New autocomplete scoped to the itinerary destination so users see places, landmarks, restaurants, and activities in the trip city rather than city-only autocomplete results.
 - Map POI discovery uses native Google Maps JavaScript API POI labels/icons on the dark map; selected POI details and add-to-trip validation still use server-side Google Places routes.
 - Google Places Photos are the primary image provider for activities with valid Google Place IDs.
-- AI-suggested new or replacement mapped activities are resolved and validated through Google Places before they become map-visible activities.
+- AI-suggested new or replacement mapped activities are resolved and validated through Google Places before they become map-visible activities, with app-level dedupe and rate limits applied through the Google gateway.
 - Photo metadata is stored as durable provider references and attribution data, while renderable media is resolved server-side through safe application routes.
 - Dashboard hero images prefer the first Day 1 activity photo, then the first mapped activity photo, then local fallback imagery.
 - Collaborator itinerary views may render the same place photos only through access-checked server routes.
@@ -106,7 +110,7 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Map pin popups use dark styling with readable text contrast.
 - The map shows a polished straight-line route with a casing/halo layer and brighter inner line following the visible pin numbers.
 - The map renders only the selected day by default and fits bounds to selected-day coordinates on first load, selected-day change, mobile map reveal, and explicit Center route. Route fitting should happen as one stable camera operation without zoom-in/zoom-out bouncing, and manual panning should not snap back until Center route is clicked.
-- Place data should store enough provider metadata to avoid re-querying for every page load.
+- Place data should store enough provider metadata to avoid re-querying for every page load, and rich Google details should be requested only for explicit detail interactions when enabled.
 - Missing coordinates can be resolved server-side through Google Places before saving when possible.
 - Manual place addition is not available before the first itinerary has been generated.
 
@@ -126,7 +130,7 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Premium limit states only offer Trip Pass checkout when an existing itinerary ID is available. Creation-time limits without an itinerary offer Pro or continuing within Free limits.
 - Active Trip Pass itineraries cannot change destination; users must create a new trip for a different city.
 - Activity add server actions validate selected Google Places IDs server-side, ensure selected places are near the trip destination, and do not persist arbitrary free-text places as mapped activities.
-- AI edit apply actions validate owner or editor access server-side, pass through an owner/trip entitlement boundary, preserve day/activity membership constraints, and recompute affected transfer estimates when places, order, or durations change.
+- AI edit apply actions validate owner or editor access server-side, pass through an owner/trip entitlement boundary, preserve day/activity membership constraints, and clear stale persisted transfer estimates when places, order, or durations change so coordinate-based UI estimates are recalculated from current activities.
 - Transfer estimates are stored separately from activity rows because they depend on consecutive stop pairs and ordering.
 
 ## Phase 2 Readiness

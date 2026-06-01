@@ -12,6 +12,7 @@ type AuthMode = "login" | "signup";
 export type PendingItineraryDraft = {
   destination: string;
   destinationPlaceId: string;
+  destinationSessionToken?: string;
   startDate: string;
   endDate: string;
 };

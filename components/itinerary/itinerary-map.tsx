@@ -166,7 +166,12 @@ const darkGoogleMapStyles: GoogleMapStyle[] = [
 ];
 
 function getGoogleMapsApiKey() {
-  return process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY?.trim() || process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY?.trim() || null;
+  const mapsEnabled = process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_ENABLED;
+  if (mapsEnabled && ["0", "false", "off", "no"].includes(mapsEnabled.trim().toLowerCase())) {
+    return null;
+  }
+
+  return process.env.NEXT_PUBLIC_GOOGLE_MAPS_BROWSER_KEY?.trim() || null;
 }
 
 function getGoogleMapsMapId() {

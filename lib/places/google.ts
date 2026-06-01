@@ -1,4 +1,15 @@
 import type { GeneratedActivity, PersistedItinerary } from "@/lib/itinerary/schema";
+import {
+  GoogleApiDisabledError,
+  googleEndpoints,
+  googleFieldMasks,
+  googleJson,
+  googleSku,
+  isGooglePoiDiscoveryEnabled,
+  isGoogleRichPlaceDetailsEnabled,
+} from "@/lib/google/gateway";
+
+export { buildGooglePlacePhotoMediaUrl } from "@/lib/google/gateway";
 
 type GooglePlaceText = {
   text?: string;
@@ -96,50 +107,38 @@ export type GoogleMapPoiDetails = GoogleMapPoi & {
   photoAttributionHtml: string | null;
 };
 
-const placesAutocompleteFieldMask = [
-  "suggestions.placePrediction.placeId",
-  "suggestions.placePrediction.text.text",
-  "suggestions.placePrediction.structuredFormat.mainText.text",
-  "suggestions.placePrediction.structuredFormat.secondaryText.text",
-].join(",");
+type GooglePlacesContext = {
+  source?: string;
+  userId?: string | null;
+  itineraryId?: string | null;
+  dayId?: string | null;
+  activityId?: string | null;
+  placeId?: string | null;
+  queryHash?: string | null;
+  requestId?: string | null;
+  actorKey?: string | null;
+};
 
-const textSearchBasicFieldMask = "places.id,places.displayName,places.formattedAddress,places.location";
-const activitySearchFieldMask = "places.id,places.displayName,places.formattedAddress";
-const destinationDetailsFieldMask = "id,displayName,formattedAddress";
-const richPlaceDetailsFieldMask = [
-  "id",
-  "displayName",
-  "formattedAddress",
-  "location",
-  "rating",
-  "userRatingCount",
-  "types",
-  "regularOpeningHours",
-  "nationalPhoneNumber",
-  "websiteUri",
-  "googleMapsUri",
-  "photos",
-].join(",");
-const poiSearchFieldMask = [
-  "places.id",
-  "places.displayName",
-  "places.formattedAddress",
-  "places.location",
-  "places.types",
-  "places.rating",
-  "places.userRatingCount",
-  "places.regularOpeningHours",
-].join(",");
-const photoMetadataFieldMask = "id,photos";
+export function isInvalidGooglePlaceIdError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.toLowerCase().includes("place id") && (message.toLowerCase().includes("no longer valid") || message.toLowerCase().includes("not valid"));
+}
 
-function getPlacesApiKey() {
-  const apiKey = process.env.GOOGLE_PLACES_API_KEY;
+function contextWithSource(source: string, context?: GooglePlacesContext) {
+  return {
+    ...context,
+    source: context?.source ?? source,
+  };
+}
 
-  if (!apiKey) {
-    throw new Error("Google Places API key is not configured.");
+function hashForLog(value: string) {
+  let hash = 0;
+
+  for (let index = 0; index < value.length; index += 1) {
+    hash = (hash * 31 + value.charCodeAt(index)) >>> 0;
   }
 
-  return apiKey;
+  return hash.toString(16);
 }
 
 function normalizePhotoAttribution(attributions: GooglePlacePhotoAuthorAttribution[] | undefined) {
@@ -168,21 +167,6 @@ function chooseBestPhoto(photos: GooglePlacePhoto[] | undefined) {
     usablePhotos.find((photo) => typeof photo.widthPx === "number" && typeof photo.heightPx === "number" && photo.widthPx >= photo.heightPx) ??
     usablePhotos[0]
   );
-}
-
-async function getErrorDetail(response: Response) {
-  const body = await response.text();
-
-  if (!body) {
-    return `status ${response.status}`;
-  }
-
-  try {
-    const parsed = JSON.parse(body) as { error?: { message?: string }; status?: string };
-    return parsed.error?.message ?? parsed.status ?? `status ${response.status}`;
-  } catch {
-    return body.slice(0, 240);
-  }
 }
 
 function normalizeGoogleMapPoi(place: GooglePlace): GoogleMapPoi | null {
@@ -250,7 +234,16 @@ async function settlePoiSearch(label: string, search: () => Promise<GoogleMapPoi
   }
 }
 
-async function getGooglePlaceById(input: { placeId: string; languageCode: string; fieldMask: string; revalidate: number; sessionToken?: string }): Promise<GooglePlace | null> {
+async function getGooglePlaceById(input: {
+  placeId: string;
+  languageCode: string;
+  fieldMask: string;
+  revalidate: number;
+  sessionToken?: string;
+  source: string;
+  sku: string;
+  context?: GooglePlacesContext;
+}): Promise<GooglePlace | null> {
   const trimmedPlaceId = input.placeId.trim();
 
   if (!trimmedPlaceId) {
@@ -265,19 +258,18 @@ async function getGooglePlaceById(input: { placeId: string; languageCode: string
     params.set("sessionToken", input.sessionToken);
   }
 
-  const response = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(trimmedPlaceId)}?${params.toString()}`, {
-    headers: {
-      "X-Goog-Api-Key": getPlacesApiKey(),
-      "X-Goog-FieldMask": input.fieldMask,
-    },
-    next: { revalidate: input.revalidate },
+  const payload = await googleJson<GooglePlace>({
+    api: "places",
+    url: googleEndpoints.placeDetails(trimmedPlaceId, params),
+    fieldMask: input.fieldMask,
+    sku: input.sku,
+    context: contextWithSource(input.source, {
+      ...input.context,
+      placeId: trimmedPlaceId,
+    }),
+    revalidate: input.revalidate,
   });
 
-  if (!response.ok) {
-    throw new Error(`Google Places API (New) details failed with status ${response.status}: ${await getErrorDetail(response)}`);
-  }
-
-  const payload = (await response.json()) as GooglePlace;
   return payload.id || payload.displayName?.text ? payload : null;
 }
 
@@ -288,49 +280,67 @@ async function searchTextGooglePlaces(input: {
   maxResultCount: number;
   locationBias?: unknown;
   revalidate?: number;
+  source?: string;
+  sku?: string;
+  context?: GooglePlacesContext;
 }): Promise<GooglePlace[]> {
-  const response = await fetch("https://places.googleapis.com/v1/places:searchText", {
+  const payload = await googleJson<{ places?: GooglePlace[] }>({
+    api: "places",
+    url: googleEndpoints.placesTextSearch,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Goog-Api-Key": getPlacesApiKey(),
-      "X-Goog-FieldMask": input.fieldMask,
-    },
-    body: JSON.stringify({
+    fieldMask: input.fieldMask,
+    sku: input.sku ?? googleSku.textSearchPro,
+    context: contextWithSource(input.source ?? "places.textSearch", {
+      ...input.context,
+      queryHash: input.context?.queryHash ?? hashForLog(input.textQuery),
+    }),
+    body: {
       textQuery: input.textQuery,
       languageCode: input.languageCode,
       maxResultCount: input.maxResultCount,
       locationBias: input.locationBias,
-    }),
-    next: input.revalidate ? { revalidate: input.revalidate } : undefined,
+    },
+    revalidate: input.revalidate,
   });
 
-  if (!response.ok) {
-    throw new Error(`Google Places API (New) text search failed with status ${response.status}: ${await getErrorDetail(response)}`);
-  }
-
-  const payload = (await response.json()) as { places?: GooglePlace[] };
   return payload.places ?? [];
 }
 
-export async function findGooglePlace(query: string, languageCode = "en"): Promise<GooglePlace | null> {
+export async function findGooglePlace(query: string, languageCode = "en", context?: GooglePlacesContext): Promise<GooglePlace | null> {
   const trimmedQuery = query.trim();
 
   if (!trimmedQuery) {
     return null;
   }
 
-  const places = await searchTextGooglePlaces({
-    textQuery: trimmedQuery,
-    languageCode,
-    fieldMask: textSearchBasicFieldMask,
-    maxResultCount: 1,
-  });
+  try {
+    const places = await searchTextGooglePlaces({
+      textQuery: trimmedQuery,
+      languageCode,
+      fieldMask: googleFieldMasks.textSearchBasic,
+      maxResultCount: 1,
+      source: context?.source ?? "places.placeResolution",
+      sku: googleSku.textSearchPro,
+      context,
+    });
 
-  return places[0] ?? null;
+    return places[0] ?? null;
+  } catch (error) {
+    if (error instanceof GoogleApiDisabledError) {
+      return null;
+    }
+
+    throw error;
+  }
 }
 
-export async function autocompleteGooglePlaces(input: string, languageCode = "en", sessionToken?: string): Promise<PlaceAutocompleteSuggestion[]> {
+export async function autocompleteGooglePlaces(
+  input: string,
+  languageCode = "en",
+  sessionToken?: string,
+  context?: GooglePlacesContext,
+  options?: { includedPrimaryTypes?: string[] },
+): Promise<PlaceAutocompleteSuggestion[]> {
   const trimmedInput = input.trim();
 
   if (trimmedInput.length < 2) {
@@ -340,29 +350,29 @@ export async function autocompleteGooglePlaces(input: string, languageCode = "en
   const body: Record<string, unknown> = {
     input: trimmedInput,
     languageCode,
-    includedPrimaryTypes: ["(cities)"],
   };
+
+  if (options?.includedPrimaryTypes) {
+    body.includedPrimaryTypes = options.includedPrimaryTypes;
+  }
 
   if (sessionToken) {
     body.sessionToken = sessionToken;
   }
 
-  const response = await fetch("https://places.googleapis.com/v1/places:autocomplete", {
+  const payload = await googleJson<{ suggestions?: GoogleAutocompleteSuggestion[] }>({
+    api: "places",
+    url: googleEndpoints.placesAutocomplete,
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Goog-Api-Key": getPlacesApiKey(),
-      "X-Goog-FieldMask": placesAutocompleteFieldMask,
-    },
-    body: JSON.stringify(body),
-    next: { revalidate: 60 },
+    fieldMask: googleFieldMasks.placesAutocomplete,
+    sku: googleSku.autocompleteNew,
+    context: contextWithSource(context?.source ?? "places.autocomplete", {
+      ...context,
+      queryHash: context?.queryHash ?? hashForLog(trimmedInput),
+    }),
+    body,
+    revalidate: 60,
   });
-
-  if (!response.ok) {
-    throw new Error(`Google Places API (New) autocomplete failed with status ${response.status}: ${await getErrorDetail(response)}`);
-  }
-
-  const payload = (await response.json()) as { suggestions?: GoogleAutocompleteSuggestion[] };
 
   return (payload.suggestions ?? [])
     .slice(0, 5)
@@ -379,7 +389,7 @@ export async function autocompleteGooglePlaces(input: string, languageCode = "en
     .filter((suggestion) => suggestion.id && suggestion.label);
 }
 
-export async function searchGooglePlaces(input: string, scope: string, languageCode = "en"): Promise<PlaceAutocompleteSuggestion[]> {
+export async function searchGooglePlaces(input: string, scope: string, languageCode = "en", sessionToken?: string, context?: GooglePlacesContext): Promise<PlaceAutocompleteSuggestion[]> {
   const trimmedInput = input.trim();
   const trimmedScope = scope.trim();
 
@@ -387,30 +397,24 @@ export async function searchGooglePlaces(input: string, scope: string, languageC
     return [];
   }
 
-  const places = await searchTextGooglePlaces({
-    textQuery: [trimmedInput, trimmedScope].filter(Boolean).join(", "),
+  return autocompleteGooglePlaces(
+    [trimmedInput, trimmedScope].filter(Boolean).join(", "),
     languageCode,
-    fieldMask: activitySearchFieldMask,
-    maxResultCount: 5,
-    revalidate: 60,
-  });
-
-  return places
-    .filter((place) => place.id && place.displayName?.text)
-    .map((place) => ({
-      id: place.id as string,
-      label: place.displayName?.text ?? "",
-      secondaryText: place.formattedAddress ?? null,
-    }));
+    sessionToken,
+    contextWithSource("places.activityAutocomplete", context),
+  );
 }
 
-export async function getGooglePlaceDestination(placeId: string, languageCode = "en", sessionToken?: string): Promise<GooglePlaceDestination | null> {
+export async function getGooglePlaceDestination(placeId: string, languageCode = "en", sessionToken?: string, context?: GooglePlacesContext): Promise<GooglePlaceDestination | null> {
   const place = await getGooglePlaceById({
     placeId,
     languageCode,
-    fieldMask: destinationDetailsFieldMask,
+    fieldMask: googleFieldMasks.destinationDetailsMinimal,
     revalidate: 86_400,
     sessionToken,
+    source: "places.destinationDetails",
+    sku: googleSku.placeDetailsPro,
+    context,
   });
 
   if (!place?.id || !place.displayName?.text) {
@@ -425,12 +429,16 @@ export async function getGooglePlaceDestination(placeId: string, languageCode = 
   };
 }
 
-export async function getGooglePlaceDetails(placeId: string, languageCode = "en"): Promise<GooglePlaceDetails | null> {
+export async function getGooglePlaceDetails(placeId: string, languageCode = "en", sessionToken?: string, context?: GooglePlacesContext): Promise<GooglePlaceDetails | null> {
   const place = await getGooglePlaceById({
     placeId,
     languageCode,
-    fieldMask: richPlaceDetailsFieldMask,
+    fieldMask: googleFieldMasks.placeDetailsMinimal,
     revalidate: 86_400,
+    sessionToken,
+    source: "places.placeDetailsMinimal",
+    sku: googleSku.placeDetailsPro,
+    context,
   });
 
   if (!place?.id || !place.displayName?.text) {
@@ -449,6 +457,10 @@ export async function getGooglePlaceDetails(placeId: string, languageCode = "en"
 }
 
 export async function findNearbyGooglePois(input: { latitude: number; longitude: number; radiusMeters?: number; languageCode?: string }): Promise<GoogleMapPoi[]> {
+  if (!isGooglePoiDiscoveryEnabled()) {
+    return [];
+  }
+
   const radius = Math.min(Math.max(Math.round(input.radiusMeters ?? 1800), 300), 5000);
   const languageCode = input.languageCode ?? "en";
   const locationRestriction = {
@@ -459,28 +471,26 @@ export async function findNearbyGooglePois(input: { latitude: number; longitude:
   };
 
   async function searchNearbyNew() {
-    const response = await fetch("https://places.googleapis.com/v1/places:searchNearby", {
+    const payload = await googleJson<{ places?: GooglePlace[] }>({
+      api: "places",
+      url: googleEndpoints.placesNearbySearch,
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Goog-Api-Key": getPlacesApiKey(),
-        "X-Goog-FieldMask": poiSearchFieldMask,
+      fieldMask: googleFieldMasks.poiSearch,
+      sku: googleSku.nearbySearchEnterprise,
+      context: {
+        source: "places.poiDiscoveryNearby",
+        queryHash: hashForLog(`${input.latitude},${input.longitude},${radius}`),
       },
-      body: JSON.stringify({
+      body: {
         includedTypes: ["tourist_attraction", "museum", "park", "restaurant", "cafe", "church"],
         maxResultCount: 20,
         rankPreference: "POPULARITY",
         languageCode,
         locationRestriction,
-      }),
-      next: { revalidate: 300 },
+      },
+      revalidate: 300,
     });
 
-    if (!response.ok) {
-      throw new Error(`Google Places API (New) nearby search failed with status ${response.status}: ${await getErrorDetail(response)}`);
-    }
-
-    const payload = (await response.json()) as { places?: GooglePlace[] };
     return (payload.places ?? []).map(normalizeGoogleMapPoi).filter((poi): poi is GoogleMapPoi => Boolean(poi));
   }
 
@@ -490,7 +500,12 @@ export async function findNearbyGooglePois(input: { latitude: number; longitude:
       maxResultCount: 20,
       languageCode,
       locationBias: locationRestriction,
-      fieldMask: poiSearchFieldMask,
+      fieldMask: googleFieldMasks.poiSearch,
+      source: "places.poiDiscoveryTextFallback",
+      sku: googleSku.textSearchEnterprise,
+      context: {
+        queryHash: hashForLog(`${textQuery}:${input.latitude},${input.longitude},${radius}`),
+      },
       revalidate: 300,
     });
 
@@ -520,23 +535,52 @@ export async function findNearbyGooglePois(input: { latitude: number; longitude:
 }
 
 export async function getGoogleMapPoiDetails(placeId: string, languageCode = "en"): Promise<GoogleMapPoiDetails | null> {
-  const place = await getGooglePlaceById({
-    placeId,
-    languageCode,
-    fieldMask: richPlaceDetailsFieldMask,
-    revalidate: 3600,
-  });
+  if (!isGoogleRichPlaceDetailsEnabled()) {
+    return null;
+  }
+
+  let place: GooglePlace | null;
+
+  try {
+    place = await getGooglePlaceById({
+      placeId,
+      languageCode,
+      fieldMask: googleFieldMasks.placeDetailsRich,
+      revalidate: 3600,
+      source: "places.richDetails.poi",
+      sku: googleSku.placeDetailsEnterprise,
+    });
+  } catch (error) {
+    if (error instanceof GoogleApiDisabledError || isInvalidGooglePlaceIdError(error)) {
+      return null;
+    }
+
+    throw error;
+  }
 
   return place ? normalizeGoogleMapPoiDetails(place) : null;
 }
 
 export async function getGooglePlacePhotoMetadata(placeId: string): Promise<GooglePlacePhotoMetadata | null> {
-  const place = await getGooglePlaceById({
-    placeId,
-    languageCode: "en",
-    fieldMask: photoMetadataFieldMask,
-    revalidate: 86_400,
-  });
+  let place: GooglePlace | null;
+
+  try {
+    place = await getGooglePlaceById({
+      placeId,
+      languageCode: "en",
+      fieldMask: googleFieldMasks.photoMetadata,
+      revalidate: 86_400,
+      source: "places.photoMetadata",
+      sku: googleSku.placeDetailsEssentialsIdsOnly,
+    });
+  } catch (error) {
+    if (error instanceof GoogleApiDisabledError) {
+      return null;
+    }
+
+    throw error;
+  }
+
   const photo = chooseBestPhoto(place?.photos);
 
   if (!photo?.name) {
@@ -553,16 +597,6 @@ export async function getGooglePlacePhotoMetadata(placeId: string): Promise<Goog
     height: photo.heightPx ?? null,
     ...attribution,
   };
-}
-
-export function buildGooglePlacePhotoMediaUrl(photoName: string, maxWidthPx: number) {
-  const params = new URLSearchParams({
-    maxWidthPx: String(maxWidthPx),
-    skipHttpRedirect: "false",
-    key: getPlacesApiKey(),
-  });
-
-  return `https://places.googleapis.com/v1/${photoName}/media?${params.toString()}`;
 }
 
 function buildPlaceQuery(activity: GeneratedActivity, destination: string) {

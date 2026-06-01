@@ -8,7 +8,7 @@ import { assertLimitAllowed, canAddActivityToDay, canAddDay } from "@/lib/billin
 import { requireItineraryEditorAccess, requireItineraryOwner } from "@/lib/itinerary/access";
 import { addDays } from "@/lib/itinerary/dates";
 import { recomputeTransferEstimatesForDay } from "@/lib/itinerary/transfers";
-import { findGooglePlace, getGoogleMapPoiDetails, getGooglePlaceDetails, type GooglePlaceDetails } from "@/lib/places/google";
+import { findGooglePlace, getGoogleMapPoiDetails, getGooglePlaceDetails, isInvalidGooglePlaceIdError, type GooglePlaceDetails } from "@/lib/places/google";
 import { backfillGooglePlacePhotosForItinerary, upsertGooglePlacePhotoForActivity } from "@/lib/places/photo-metadata";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -40,9 +40,41 @@ async function renumberDays(supabase: Awaited<ReturnType<typeof createSupabaseSe
   await Promise.all((days ?? []).map((day, index) => supabase.from("itinerary_days").update({ day_number: index + 1, sort_order: index }).eq("id", day.id).eq("itinerary_id", itineraryId)));
 }
 
-async function requireGooglePlaceDetails(formData: FormData) {
+async function requireGooglePlaceDetails(formData: FormData, destination: string) {
   const googlePlaceId = getRequiredString(formData, "googlePlaceId");
-  const place = await getGooglePlaceDetails(googlePlaceId, "en");
+  const sessionToken = String(formData.get("googlePlaceSessionToken") ?? "").trim() || undefined;
+  let place: GooglePlaceDetails | null = null;
+
+  try {
+    place = await getGooglePlaceDetails(googlePlaceId, "en", sessionToken, {
+      source: "manualActivity.validation",
+      placeId: googlePlaceId,
+    });
+  } catch (error) {
+    if (!isInvalidGooglePlaceIdError(error)) {
+      throw error;
+    }
+
+    const query = [formData.get("placeName"), formData.get("address"), destination].map((value) => String(value ?? "").trim()).filter(Boolean).join(", ");
+    const refreshed = await findGooglePlace(query, "en", { source: "manualActivity.validation.refreshByText" });
+
+    if (refreshed?.id) {
+      const fallbackAddress = String(formData.get("address") ?? "").trim() || null;
+      const fallbackName = String(formData.get("placeName") ?? "").trim();
+      const label = refreshed.displayName?.text ?? fallbackName;
+      const secondaryText = refreshed.formattedAddress ?? fallbackAddress;
+
+      place = {
+        placeId: refreshed.id,
+        label,
+        secondaryText,
+        description: [label, secondaryText].filter(Boolean).join(", "),
+        latitude: refreshed.location?.latitude ?? null,
+        longitude: refreshed.location?.longitude ?? null,
+        providerPayload: refreshed,
+      };
+    }
+  }
 
   if (!place?.placeId || typeof place.latitude !== "number" || typeof place.longitude !== "number") {
     throw new Error("Select a valid Google place before saving this activity.");
@@ -93,6 +125,13 @@ function activityDefaultsFromGooglePlace(place: GooglePlaceDetails) {
   };
 }
 
+function getInsertPosition(formData: FormData) {
+  const rawValue = String(formData.get("insertPosition") ?? "").trim();
+  if (!rawValue) return null;
+  const position = Number(rawValue);
+  return Number.isInteger(position) && position >= 0 ? position : null;
+}
+
 function distanceKm(from: { latitude: number; longitude: number }, to: { latitude: number; longitude: number }) {
   const earthRadiusKm = 6371;
   const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
@@ -109,7 +148,7 @@ async function assertPlaceNearDestination(place: GooglePlaceDetails, destination
     throw new Error("Selected place has no coordinates.");
   }
 
-  const destinationPlace = await findGooglePlace(destination, "en");
+  const destinationPlace = await findGooglePlace(destination, "en", { source: "places.destinationProximity" });
   const destinationLocation = destinationPlace?.location;
 
   const destinationLatitude = destinationLocation?.latitude;
@@ -241,11 +280,28 @@ export async function addActivityAction(formData: FormData) {
   const { supabase, itinerary } = await requireItineraryEditorAccess(itineraryId);
   await assertLimitAllowed(canAddActivityToDay(itinerary.owner_id, dayId, supabase));
 
-  const { data: existing } = await supabase.from("activities").select("sort_order").eq("day_id", dayId).order("sort_order", { ascending: false }).limit(1);
-  const sortOrder = ((existing?.[0]?.sort_order as number | undefined) ?? -1) + 1;
-  const place = await requireGooglePlaceDetails(formData);
+  const { data: existing } = await supabase.from("activities").select("id, sort_order").eq("itinerary_id", itineraryId).eq("day_id", dayId).order("sort_order");
+  const insertPosition = getInsertPosition(formData);
+  const clampedInsertPosition = Math.min(insertPosition ?? existing?.length ?? 0, existing?.length ?? 0);
+  const sortOrder = clampedInsertPosition;
+  const place = await requireGooglePlaceDetails(formData, itinerary.destination);
   await assertPlaceNearDestination(place, itinerary.destination);
   const defaults = activityDefaultsFromGooglePlace(place);
+
+  if (existing?.length) {
+    await Promise.all(
+      existing
+        .filter((activity) => (activity.sort_order as number) >= clampedInsertPosition)
+        .map((activity) =>
+          supabase
+            .from("activities")
+            .update({ sort_order: (activity.sort_order as number) + 1 })
+            .eq("id", activity.id)
+            .eq("itinerary_id", itineraryId)
+            .eq("day_id", dayId),
+        ),
+    );
+  }
 
   const { data: insertedActivity, error } = await supabase.from("activities").insert({
     itinerary_id: itineraryId,
@@ -383,7 +439,7 @@ export async function refreshItineraryPlacesAction(formData: FormData) {
   try {
     for (const activity of activities ?? []) {
       const query = [activity.place_name ?? activity.title, activity.address, itinerary.destination].filter(Boolean).join(", ");
-      const place = await findGooglePlace(query, "en");
+      const place = await findGooglePlace(query, "en", { source: "places.refreshMissingCoordinates", itineraryId });
 
       if (!place?.location) {
         continue;

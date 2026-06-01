@@ -27,6 +27,7 @@ function getPendingItineraryInput(formData: FormData): ItineraryGenerationInput 
   const input = itineraryGenerationInputSchema.safeParse({
     destination: formData.get("pendingDestination"),
     destinationPlaceId: formData.get("pendingDestinationPlaceId"),
+    destinationSessionToken: formData.get("pendingDestinationSessionToken"),
     startDate: formData.get("pendingStartDate"),
     endDate: formData.get("pendingEndDate"),
     locale: "en",

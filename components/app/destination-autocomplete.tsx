@@ -18,6 +18,7 @@ export type SelectedDestination = {
   label: string;
   secondaryText: string | null;
   description: string;
+  sessionToken?: string;
 };
 
 type DestinationAutocompleteProps = {
@@ -27,6 +28,7 @@ type DestinationAutocompleteProps = {
   onSelectedDestinationChange: (destination: SelectedDestination | null) => void;
   name?: string;
   placeIdName?: string;
+  sessionTokenName?: string;
   placeholder?: string;
   required?: boolean;
   invalid?: boolean;
@@ -40,6 +42,7 @@ export function DestinationAutocomplete({
   onSelectedDestinationChange,
   name,
   placeIdName,
+  sessionTokenName = "destinationSessionToken",
   placeholder = "Search for a city, e.g. Lisbon",
   required = false,
   invalid = false,
@@ -52,6 +55,11 @@ export function DestinationAutocomplete({
   const [isLoading, setIsLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
+  const [sessionToken, setSessionToken] = useState(() => createAutocompleteSessionToken());
+
+  function resetSessionToken() {
+    setSessionToken(createAutocompleteSessionToken());
+  }
 
   function handleValueChange(nextValue: string) {
     if (nextValue.trim().length < 2) {
@@ -63,6 +71,7 @@ export function DestinationAutocomplete({
 
     if (selectedDestination && nextValue !== selectedDestination.description) {
       onSelectedDestinationChange(null);
+      resetSessionToken();
     }
 
     onChange(nextValue);
@@ -84,7 +93,8 @@ export function DestinationAutocomplete({
       setIsLoading(true);
 
       try {
-        const response = await fetch(`/api/places/autocomplete?q=${encodeURIComponent(trimmedValue)}`, {
+        const params = new URLSearchParams({ q: trimmedValue, sessionToken });
+        const response = await fetch(`/api/places/autocomplete?${params.toString()}`, {
           signal: controller.signal,
         });
         const payload = (await response.json()) as { suggestions?: PlaceSuggestion[] };
@@ -112,7 +122,7 @@ export function DestinationAutocomplete({
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [selectedDestination, value]);
+  }, [selectedDestination, sessionToken, value]);
 
   useEffect(() => {
     function handlePointerDown(event: PointerEvent) {
@@ -133,6 +143,7 @@ export function DestinationAutocomplete({
       label: suggestion.label,
       secondaryText: suggestion.secondaryText,
       description: destination,
+      sessionToken,
     });
     setSuggestions([]);
     setHasSearched(false);
@@ -174,6 +185,7 @@ export function DestinationAutocomplete({
   return (
     <div ref={containerRef} className="relative">
       {placeIdName ? <input type="hidden" name={placeIdName} value={selectedDestination?.placeId ?? ""} /> : null}
+      {sessionTokenName ? <input type="hidden" name={sessionTokenName} value={selectedDestination?.sessionToken ?? sessionToken} /> : null}
       <MapPin className="pointer-events-none absolute left-3 top-1/2 z-10 h-5 w-5 -translate-y-1/2 text-muted-foreground" />
       <Input
         name={name}
@@ -231,4 +243,12 @@ export function DestinationAutocomplete({
       ) : null}
     </div>
   );
+}
+
+function createAutocompleteSessionToken() {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID();
+  }
+
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
