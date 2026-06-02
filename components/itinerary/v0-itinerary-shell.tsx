@@ -1370,6 +1370,19 @@ function formatPoiType(type: string) {
   return type.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 }
 
+function uniqueCategoryLabels(...values: Array<string | null | undefined>) {
+  const seen = new Set<string>();
+
+  return values
+    .filter((value): value is string => Boolean(value?.trim()))
+    .filter((value) => {
+      const key = value.toLowerCase().replace(/[_\s-]+/g, "");
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
 function stripHtml(value: string | null | undefined) {
   return value?.replace(/<[^>]*>/g, "").trim() || null;
 }
@@ -1454,7 +1467,12 @@ function SelectedActivityDetailsCard({
   onClose: () => void;
 }) {
   const providerDetails = getActivityProviderDetails(activity);
-  const categories = Array.from(new Set([...(details?.types ?? []), ...providerDetails.types])).filter((type) => !["point_of_interest", "establishment"].includes(type)).slice(0, 3);
+  const categories = uniqueCategoryLabels(
+    activity.category,
+    ...[...(details?.types ?? []), ...providerDetails.types]
+      .filter((type) => !["point_of_interest", "establishment"].includes(type))
+      .map(formatPoiType),
+  ).slice(0, 3);
   const attribution = stripHtml(details?.photoAttributionHtml);
   const rating = details?.rating ?? providerDetails.rating;
   const reviews = details?.userRatingsTotal ?? providerDetails.userRatingsTotal;
@@ -1520,10 +1538,9 @@ function SelectedActivityDetailsCard({
       {isLoading ? <div className="mb-3 h-2 w-32 animate-pulse rounded-full bg-primary/35" /> : null}
 
       <div className="mb-3 flex flex-wrap gap-1.5">
-        {activity.category ? <span className={CATEGORY_CHIP_CLASS}>{activity.category}</span> : null}
-        {categories.map((type) => (
-          <span key={type} className={CATEGORY_CHIP_CLASS}>
-            {formatPoiType(type)}
+        {categories.map((category) => (
+          <span key={category} className={CATEGORY_CHIP_CLASS}>
+            {category}
           </span>
         ))}
       </div>
@@ -1939,16 +1956,20 @@ function ActivityTimelineCard({
   refSetter: (node: HTMLDivElement | null) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const providerDetails = getActivityProviderDetails(activity);
+  const providerDetails = isSelected ? getActivityProviderDetails(activity) : null;
   const displayDetails = selectedDetails ?? null;
-  const providerTypes = Array.from(new Set([...(displayDetails?.types ?? []), ...providerDetails.types])).filter((type) => !["point_of_interest", "establishment"].includes(type)).slice(0, 2);
-  const rating = displayDetails?.rating ?? providerDetails.rating;
-  const reviews = displayDetails?.userRatingsTotal ?? providerDetails.userRatingsTotal;
-  const openNow = displayDetails?.openNow ?? providerDetails.openNow;
-  const weekdayLine = displayDetails?.weekdayText[0] ?? providerDetails.weekdayText[0];
-  const showWeekdayLine = Boolean(weekdayLine);
-  const phone = displayDetails?.phone ?? providerDetails.phone;
-  const website = displayDetails?.website ?? providerDetails.website;
+  const providerTypes = uniqueCategoryLabels(
+    ...[...(displayDetails?.types ?? []), ...(providerDetails?.types ?? [])]
+      .filter((type) => !["point_of_interest", "establishment"].includes(type))
+      .map(formatPoiType),
+  ).slice(0, 2);
+  const rating = displayDetails?.rating ?? providerDetails?.rating ?? null;
+  const reviews = displayDetails?.userRatingsTotal ?? providerDetails?.userRatingsTotal ?? null;
+  const openNow = displayDetails?.openNow ?? providerDetails?.openNow ?? null;
+  const weekdayLine = displayDetails?.weekdayText[0] ?? providerDetails?.weekdayText[0] ?? null;
+  const showWeekdayLine = isSelected && Boolean(weekdayLine);
+  const phone = displayDetails?.phone ?? providerDetails?.phone ?? null;
+  const website = displayDetails?.website ?? null;
 
   return (
     <div ref={refSetter} className="relative scroll-mt-[28rem] pl-11">
@@ -2009,7 +2030,7 @@ function ActivityTimelineCard({
               ) : null}
               {activity.category ? <span className={CATEGORY_CHIP_CLASS}>{activity.category}</span> : null}
               {providerTypes.map((type) => (
-                <span key={type} className={CATEGORY_CHIP_CLASS}>{formatPoiType(type)}</span>
+                <span key={type} className={CATEGORY_CHIP_CLASS}>{type}</span>
               ))}
               {isSelected ? (
                 <span className="rounded-full border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-medium text-primary">
@@ -2093,7 +2114,7 @@ function ActivityTimelineCard({
             </div>
           </div>
           <div className="mt-3 grid gap-2 text-xs text-muted-foreground">
-            {typeof rating === "number" ? (
+            {isSelected && typeof rating === "number" ? (
               <span className="inline-flex items-center gap-1.5">
                 <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
                 {rating.toFixed(1)}
@@ -2108,7 +2129,7 @@ function ActivityTimelineCard({
               <MapPin className="h-3.5 w-3.5 shrink-0 text-primary" />
               <span className="truncate">{activity.address || activity.place_name || "Location pending"}</span>
             </span>
-            {typeof openNow === "boolean" ? (
+            {isSelected && typeof openNow === "boolean" ? (
               <span className="inline-flex items-center gap-1.5">
                 <Clock className="h-3.5 w-3.5 text-primary" />
                 {openNow ? "Open now" : "Closed now"}
@@ -2124,13 +2145,13 @@ function ActivityTimelineCard({
                 <span className="truncate pl-5">{weekdayLine}</span>
               )
             ) : null}
-            {phone ? (
+            {isSelected && phone ? (
               <a href={`tel:${phone}`} onClick={(event) => event.stopPropagation()} className="inline-flex items-center gap-1.5 transition-colors hover:text-foreground">
                 <Phone className="h-3.5 w-3.5 text-primary" />
                 {phone}
               </a>
             ) : null}
-            {website ? (
+            {isSelected && website ? (
               <a href={website} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()} className="inline-flex min-w-0 items-center gap-1.5 transition-colors hover:text-foreground">
                 <Globe className="h-3.5 w-3.5 shrink-0 text-primary" />
                 <span className="truncate">{website}</span>
@@ -2445,7 +2466,7 @@ function AiPreviewContent({
               )}
             >
               <span className="block text-sm font-semibold">{suggestion.title}</span>
-              {suggestion.rationale ? <span className="mt-1 block text-xs leading-5 text-muted-foreground">{suggestion.rationale}</span> : null}
+              <PreviewRationale value={suggestion.rationale} />
             </button>
           ))}
         </div>
@@ -2470,7 +2491,7 @@ function AiPreviewContent({
             >
               <span className="block text-sm font-semibold">{suggestion.title}</span>
               <span className="mt-1 block text-xs leading-5 text-muted-foreground">{suggestion.summary}</span>
-              {suggestion.rationale ? <span className="mt-2 block text-xs leading-5 text-muted-foreground">{suggestion.rationale}</span> : null}
+              <PreviewRationale value={suggestion.rationale} />
             </button>
           ))}
         </div>
@@ -2498,7 +2519,7 @@ function AiPreviewContent({
       <div>
         <p className="text-sm font-semibold">Selected day replacement preview</p>
         {payload.warning ? <p className="mt-1 text-xs leading-5 text-amber-200">{payload.warning}</p> : null}
-        {payload.rationale ? <p className="mt-2 text-xs leading-5 text-muted-foreground">{payload.rationale}</p> : null}
+        <PreviewRationale value={payload.rationale} />
         <div className="mt-3">
           <AiDayPreview day={payload.day} />
         </div>
@@ -2533,7 +2554,7 @@ function AiPreviewContent({
   return (
     <div>
       <p className="text-sm font-semibold">Detail adjustment preview</p>
-      {payload.rationale ? <p className="mt-1 text-xs leading-5 text-muted-foreground">{payload.rationale}</p> : null}
+      <PreviewRationale value={payload.rationale} />
       <div className="mt-3 grid gap-2 text-sm">
         {payload.patch.description ? <PreviewField label="Description" value={payload.patch.description} /> : null}
         {"notes" in payload.patch && payload.patch.notes ? <PreviewField label="Notes" value={payload.patch.notes} /> : null}
@@ -2581,8 +2602,19 @@ function AiActivityPreview({ activity, index }: { activity: ResolvedAiActivity; 
       </div>
       <p className="mt-2 text-xs text-muted-foreground">{activity.place.address || activity.place.name}</p>
       {activity.placeResolutionMessage ? <p className="mt-1 text-xs text-amber-200">{activity.placeResolutionMessage}</p> : null}
-      {activity.rationale ? <p className="mt-2 text-xs leading-5 text-muted-foreground">{activity.rationale}</p> : null}
+      <PreviewRationale value={activity.rationale} />
     </div>
+  );
+}
+
+function PreviewRationale({ value }: { value?: string | null }) {
+  if (!value) return null;
+
+  return (
+    <p className="mt-2 rounded-lg border border-border bg-secondary/50 px-2.5 py-2 text-[11px] leading-5 text-muted-foreground">
+      <span className="block text-[10px] font-semibold uppercase tracking-wide text-primary">Why this fits</span>
+      {value}
+    </p>
   );
 }
 

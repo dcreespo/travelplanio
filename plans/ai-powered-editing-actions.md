@@ -10,7 +10,7 @@ The implementation should reuse the existing itinerary generation stack where it
 
 - Existing full itinerary generation lives in `lib/itinerary/actions.ts`.
   - `createItineraryForUser` validates a selected Google destination with `getGooglePlaceDestination`, calls `generateObject` with `generatedItinerarySchema`, enriches activities with Google Places, inserts itinerary/day/activity rows, upserts activity photo metadata, recomputes transfer estimates per day, and logs status in `ai_generations`.
-  - The AI model is read from `AI_GATEWAY_MODEL`, defaulting to `google/gemini-3.1-flash-lite`.
+  - The AI model is read from `AI_GATEWAY_MODEL`, defaulting to `google/gemini-2.5-flash-lite`.
   - `AI_GATEWAY_API_KEY` is checked server-side through `getRequiredEnv`.
 - Existing prompt construction is isolated in `lib/ai/itinerary-prompt.ts`.
   - Current prompt version is `travelplanio-itinerary-v1`.
