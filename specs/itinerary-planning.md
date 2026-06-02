@@ -7,7 +7,7 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Users can enter a destination and optional start and end dates.
 - Users must select a Google Places destination suggestion before itinerary generation is enabled.
 - Users see Google Places destination suggestions while typing, and typed text is not enough to generate until a suggestion is selected.
-- Users select optional start and end dates through a styled Travelplanio calendar picker instead of browser-native date inputs, with a mobile bottom-sheet presentation on small screens.
+- Users select optional start and end dates through a styled Travelplanio calendar picker instead of browser-native date inputs, with a mobile bottom-sheet presentation on small screens and weeks starting on Monday.
 - Users see a full-screen itinerary-generation overlay while authenticated generation is in progress.
 - Users receive a day-by-day itinerary for one destination.
 - Users can create a blank itinerary canvas when they cannot or do not want to use AI generation. Blank itineraries create the trip and day structure without activities and do not record AI usage.

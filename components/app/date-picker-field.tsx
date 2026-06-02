@@ -5,6 +5,8 @@ import { Calendar, ChevronLeft, ChevronRight } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
+const WEEKDAY_LABELS = ["M", "T", "W", "T", "F", "S", "S"] as const;
+
 type DatePickerFieldProps = {
   name?: string;
   value: string;
@@ -62,7 +64,7 @@ export function DatePickerField({ name, value, onChange, min, max, placeholder, 
     const year = visibleMonth.getFullYear();
     const month = visibleMonth.getMonth();
     const firstDay = new Date(year, month, 1);
-    const startOffset = firstDay.getDay();
+    const startOffset = (firstDay.getDay() + 6) % 7;
     const daysInMonth = new Date(year, month + 1, 0).getDate();
     const cells: Array<Date | null> = Array.from({ length: startOffset }, () => null);
 
@@ -107,7 +109,7 @@ export function DatePickerField({ name, value, onChange, min, max, placeholder, 
       </div>
 
       <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-medium uppercase text-muted-foreground">
-        {["S", "M", "T", "W", "T", "F", "S"].map((day, index) => (
+        {WEEKDAY_LABELS.map((day, index) => (
           <span key={`${day}-${index}`} className="py-1">
             {day}
           </span>
