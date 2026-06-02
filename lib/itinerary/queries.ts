@@ -1,4 +1,4 @@
-import type { ActivityTransferEstimate, ItineraryActivity, ItineraryDay, ItineraryViewModel } from "@/components/itinerary/types";
+import type { ItineraryActivity, ItineraryDay, ItineraryViewModel } from "@/components/itinerary/types";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export async function getItineraryViewModel(id: string): Promise<ItineraryViewModel | null> {
@@ -7,7 +7,6 @@ export async function getItineraryViewModel(id: string): Promise<ItineraryViewMo
     { data: itinerary, error: itineraryError },
     { data: days, error: daysError },
     { data: activities, error: activitiesError },
-    { data: transferEstimates, error: transferEstimatesError },
   ] = await Promise.all([
     supabase.from("itineraries").select("id, owner_id, title, destination, start_date, end_date, is_public, is_favorite").eq("id", id).single(),
     supabase.from("itinerary_days").select("id, day_number, date, title, summary, sort_order").eq("itinerary_id", id).order("sort_order"),
@@ -18,10 +17,6 @@ export async function getItineraryViewModel(id: string): Promise<ItineraryViewMo
       )
       .eq("itinerary_id", id)
       .order("sort_order"),
-    supabase
-      .from("activity_transfer_estimates")
-      .select("id, day_id, from_activity_id, to_activity_id, travel_mode, duration_seconds, distance_meters")
-      .eq("itinerary_id", id),
   ]);
 
   if (itineraryError || !itinerary) {
@@ -36,10 +31,6 @@ export async function getItineraryViewModel(id: string): Promise<ItineraryViewMo
     throw new Error(activitiesError.message);
   }
 
-  if (transferEstimatesError && transferEstimatesError.code !== "42P01") {
-    throw new Error(transferEstimatesError.message);
-  }
-
   const normalizedActivities = (activities ?? []).map((activity) => {
     const images = (activity.activity_place_images ?? []) as ItineraryActivity["image"][];
     const { activity_place_images, ...rest } = activity;
@@ -52,7 +43,7 @@ export async function getItineraryViewModel(id: string): Promise<ItineraryViewMo
   const normalizedDays = ((days ?? []) as Omit<ItineraryDay, "activities" | "transfer_estimates">[]).map((day) => ({
     ...day,
     activities: normalizedActivities.filter((activity) => activity.day_id === day.id),
-    transfer_estimates: ((transferEstimates ?? []) as ActivityTransferEstimate[]).filter((estimate) => estimate.day_id === day.id),
+    transfer_estimates: [],
   }));
 
   return {
