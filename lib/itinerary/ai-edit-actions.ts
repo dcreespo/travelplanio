@@ -11,6 +11,8 @@ import { assertLimitAllowed, canGenerateAiTrip, canUseAiEdit } from "@/lib/billi
 import { classifyAiEditUsage } from "@/lib/billing/plans";
 import { recordUsageEvent } from "@/lib/billing/usage";
 import {
+  AI_ACTIVITY_REPLACEMENT_COUNT,
+  AI_SUGGESTION_COUNT,
   aiEditPreviewPayloadSchema,
   aiEditableDaySchema,
   aiActivityCandidateSchema,
@@ -38,12 +40,11 @@ import {
 import { getRequiredEnv } from "@/lib/env";
 import { assertCanUseCollaborativeAiAction } from "@/lib/itinerary/access";
 import { addDays, getItineraryDayCount } from "@/lib/itinerary/dates";
-import { generatedItinerarySchema, type GeneratedActivity, type GeneratedDay } from "@/lib/itinerary/schema";
-import { recomputeTransferEstimatesForDay, recomputeTransferEstimatesForItinerary } from "@/lib/itinerary/transfers";
-import { findGooglePlace, getGooglePlaceDetails, type GooglePlaceDetails } from "@/lib/places/google";
+import { generatedItineraryModelSchema, generatedItinerarySchema, type GeneratedActivity, type GeneratedDay } from "@/lib/itinerary/schema";
+import { findGooglePlace, findItineraryGooglePlace, formatGooglePlaceType, getGooglePlacePrimaryType, type GooglePlace } from "@/lib/places/google";
 import { upsertGooglePlacePhotoForActivity } from "@/lib/places/photo-metadata";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import type { ActivityTransferEstimate, ItineraryActivity, ItineraryDay, ItineraryViewModel } from "@/components/itinerary/types";
+import type { ItineraryActivity, ItineraryDay, ItineraryViewModel } from "@/components/itinerary/types";
 
 type SupabaseServerClient = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 
@@ -90,9 +91,9 @@ const titleAiOutputSchema = z.object({
   suggestions: z.array(
     z.object({
       title: z.string().trim().min(1).max(160),
-      rationale: z.string().trim().max(240).optional(),
+      rationale: z.string().trim().max(240).nullable(),
     }),
-  ).min(1).max(6),
+  ).length(AI_SUGGESTION_COUNT),
 });
 
 const dayTitleDescriptionAiOutputSchema = z.object({
@@ -100,29 +101,33 @@ const dayTitleDescriptionAiOutputSchema = z.object({
     z.object({
       title: z.string().trim().min(1).max(180),
       summary: z.string().trim().min(1).max(900),
-      rationale: z.string().trim().max(240).optional(),
+      rationale: z.string().trim().max(240).nullable(),
     }),
-  ).min(1).max(6),
+  ).length(AI_SUGGESTION_COUNT),
 });
 
-const dayAiOutputSchema = z.object({
-  day: aiEditableDaySchema,
-  warning: z.string().trim().max(400).nullable().optional(),
-  rationale: z.string().trim().max(500).nullable().optional(),
-});
+function dayAiOutputSchemaForTarget(targetStopCount: number) {
+  return z.object({
+    day: aiEditableDaySchema.safeExtend({
+      activities: z.array(aiActivityCandidateSchema).length(targetStopCount),
+    }),
+    warning: z.string().trim().max(400).nullable(),
+    rationale: z.string().trim().max(500).nullable(),
+  });
+}
 
 const activityReplacementAiOutputSchema = z.object({
-  candidates: z.array(aiActivityCandidateSchema).min(1).max(4),
-  warning: z.string().trim().max(400).nullable().optional(),
+  candidates: z.array(aiActivityCandidateSchema).length(AI_ACTIVITY_REPLACEMENT_COUNT),
+  warning: z.string().trim().max(400).nullable(),
 });
 
 const activityDetailAiOutputSchema = z.object({
-  description: z.string().trim().min(1).max(900).optional(),
-  notes: z.string().trim().max(900).nullable().optional(),
-  category: z.string().trim().min(1).max(80).nullable().optional(),
-  estimatedDurationMinutes: z.number().int().positive().max(720).nullable().optional(),
+  description: z.string().trim().min(1).max(900).nullable(),
+  notes: z.string().trim().max(900).nullable(),
+  category: z.string().trim().min(1).max(80).nullable(),
+  estimatedDurationMinutes: z.number().int().positive().max(720).nullable(),
   placeChange: z.boolean(),
-  rationale: z.string().trim().max(400).nullable().optional(),
+  rationale: z.string().trim().max(400).nullable(),
 });
 
 function revalidateItinerary(itineraryId: string) {
@@ -139,7 +144,7 @@ function fail(error: unknown): AiEditActionResponse {
 }
 
 function modelName() {
-  return process.env.AI_GATEWAY_MODEL ?? "google/gemini-3.1-flash-lite";
+  return process.env.AI_GATEWAY_MODEL ?? "google/gemini-25-flash-lite";
 }
 
 function hashJson(value: unknown) {
@@ -207,7 +212,6 @@ async function requireEditorContext(itineraryId: string): Promise<OwnedContext> 
     { data: itinerary, error: itineraryError },
     { data: days, error: daysError },
     { data: activities, error: activitiesError },
-    { data: transferEstimates, error: transferError },
   ] = await Promise.all([
     supabase
       .from("itineraries")
@@ -220,10 +224,6 @@ async function requireEditorContext(itineraryId: string): Promise<OwnedContext> 
       .select("id, day_id, activity_type, time_slot, title, description, category, notes, place_name, address, latitude, longitude, google_place_id, provider_payload, estimated_duration_minutes, sort_order")
       .eq("itinerary_id", itineraryId)
       .order("sort_order"),
-    supabase
-      .from("activity_transfer_estimates")
-      .select("id, day_id, from_activity_id, to_activity_id, travel_mode, duration_seconds, distance_meters")
-      .eq("itinerary_id", itineraryId),
   ]);
 
   if (itineraryError || !itinerary) {
@@ -246,13 +246,12 @@ async function requireEditorContext(itineraryId: string): Promise<OwnedContext> 
 
   if (daysError) throw new Error(daysError.message);
   if (activitiesError) throw new Error(activitiesError.message);
-  if (transferError && transferError.code !== "42P01") throw new Error(transferError.message);
 
   const normalizedActivities = ((activities ?? []) as Array<Omit<ItineraryActivity, "image">>).map((activity) => ({ ...activity, image: null }));
   const normalizedDays = ((days ?? []) as Omit<ItineraryDay, "activities" | "transfer_estimates">[]).map((day) => ({
     ...day,
     activities: normalizedActivities.filter((activity) => activity.day_id === day.id),
-    transfer_estimates: ((transferEstimates ?? []) as ActivityTransferEstimate[]).filter((estimate) => estimate.day_id === day.id),
+    transfer_estimates: [],
   }));
 
   return {
@@ -278,19 +277,6 @@ function requireActivity(itinerary: ItineraryViewModel, activityId: string) {
   }
 
   throw new Error("Activity not found.");
-}
-
-function getKnownGooglePlaceIds(itinerary: ItineraryViewModel) {
-  return new Set(
-    itinerary.days
-      .flatMap((day) => day.activities)
-      .map((activity) => activity.google_place_id)
-      .filter((placeId): placeId is string => Boolean(placeId)),
-  );
-}
-
-function formatPlaceType(value: string | null | undefined) {
-  return value ? value.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()) : null;
 }
 
 function distanceKm(from: { latitude: number; longitude: number }, to: { latitude: number; longitude: number }) {
@@ -322,92 +308,78 @@ async function assertPlaceNearDestination(place: { latitude: number | null; long
   }
 }
 
-async function getCandidatePlaceDetails(placeId: string, itinerary: ItineraryViewModel) {
-  try {
-    return await getGooglePlaceDetails(placeId, "en", undefined, {
-      source: "aiEdit.candidatePlaceDetails",
-      itineraryId: itinerary.id,
-      placeId,
-    });
-  } catch (error) {
-    console.warn("AI candidate Google Place ID could not be resolved. Falling back to text search.", {
-      placeId,
-      itineraryId: itinerary.id,
-      error: error instanceof Error ? error.message : String(error),
-    });
-    return null;
-  }
-}
-
 function candidateFromGeneratedActivity(activity: GeneratedActivity, sortOrder: number) {
-  const placeQuery = [activity.place.name, activity.place.address].filter(Boolean).join(", ");
+  const placeQuery = [activity.placeQuery, activity.place.name, activity.place.address].filter(Boolean).join(", ");
   return aiActivityCandidateSchema.parse({
-    id: activity.clientId || `activity-${sortOrder + 1}`,
+    id: `activity-${sortOrder + 1}`,
     type: activity.type,
     timeSlot: activity.timeSlot,
     title: activity.title,
     description: activity.description,
-    category: activity.category,
+    category: activity.category ?? null,
     notes: null,
     estimatedDurationMinutes: activity.estimatedDurationMinutes ?? null,
     sortOrder,
     placeQuery: placeQuery || activity.title,
+    rationale: null,
     place: {
       name: activity.place.name,
       address: activity.place.address ?? null,
-      latitude: activity.place.latitude ?? null,
-      longitude: activity.place.longitude ?? null,
-      googlePlaceId: activity.place.googlePlaceId ?? null,
     },
   });
 }
 
-async function resolveCandidate(candidate: z.infer<typeof aiActivityCandidateSchema>, itinerary: ItineraryViewModel): Promise<ResolvedAiActivity> {
-  const knownPlaceIds = getKnownGooglePlaceIds(itinerary);
-  const candidatePlaceId = candidate.place.googlePlaceId ?? null;
-  const placeId = candidatePlaceId && knownPlaceIds.has(candidatePlaceId) ? candidatePlaceId : null;
-  let placeDetails: GooglePlaceDetails | null = placeId ? await getCandidatePlaceDetails(placeId, itinerary) : null;
+function targetStopCountForDayEdit(day: ItineraryDay, action: Extract<AiEditAction, "regenerate_day" | "relax_day" | "pack_day" | "reduce_walking">) {
+  const currentCount = sortActivities(day.activities).length;
+  const baseline = currentCount || 6;
 
-  if (!placeDetails) {
-    const query = [candidate.placeQuery, candidate.place.name, candidate.place.address, itinerary.destination].filter(Boolean).join(", ");
-    const place = await findGooglePlace(query, "en", {
-      source: "aiEdit.candidateTextResolution",
-      itineraryId: itinerary.id,
-    });
-    if (place?.id) {
-      placeDetails = {
-        placeId: place.id,
-        label: place.displayName?.text ?? candidate.place.name,
-        secondaryText: place.formattedAddress ?? candidate.place.address ?? null,
-        description: [place.displayName?.text ?? candidate.place.name, place.formattedAddress ?? candidate.place.address].filter(Boolean).join(", "),
-        latitude: place.location?.latitude ?? null,
-        longitude: place.location?.longitude ?? null,
-        providerPayload: place,
-      };
-    }
+  if (action === "relax_day") {
+    return Math.max(3, baseline - 2);
   }
 
-  if (!placeDetails?.placeId) {
+  if (action === "pack_day") {
+    return Math.min(12, baseline + 2);
+  }
+
+  return baseline;
+}
+
+async function resolveCandidate(candidate: z.infer<typeof aiActivityCandidateSchema>, itinerary: ItineraryViewModel): Promise<ResolvedAiActivity> {
+  const query = [candidate.placeQuery, candidate.place.name, candidate.place.address, itinerary.destination].filter(Boolean).join(", ");
+  const placeDetails = await findItineraryGooglePlace({
+    query,
+    expectedName: candidate.place.name,
+    languageCode: "en",
+    context: {
+      source: "aiEdit.candidateTextResolution",
+      itineraryId: itinerary.id,
+    },
+  });
+
+  if (!placeDetails?.placeId || typeof placeDetails.latitude !== "number" || typeof placeDetails.longitude !== "number") {
     return {
       ...candidate,
+      category: candidate.category ?? "Place",
       placeStatus: "unmapped_text_only",
       placeResolutionMessage: "Google Places did not return a confident match. This stop will not be map-visible until a place is selected.",
       place: {
         ...candidate.place,
+        latitude: null,
+        longitude: null,
         googlePlaceId: null,
       },
     };
   }
 
   await assertPlaceNearDestination(placeDetails, itinerary.destination);
-  const providerPayload = placeDetails.providerPayload as { types?: string[] } | null;
-  const primaryType = providerPayload?.types?.find((type) => !["point_of_interest", "establishment"].includes(type));
+  const providerPayload = placeDetails.providerPayload as GooglePlace | null;
+  const primaryType = getGooglePlacePrimaryType(providerPayload);
 
   return {
     ...candidate,
     placeStatus: "resolved",
     placeResolutionMessage: null,
-    category: candidate.category || formatPlaceType(primaryType) || "Place",
+    category: formatGooglePlaceType(primaryType) ?? candidate.category ?? "Place",
     place: {
       name: placeDetails.label,
       address: placeDetails.secondaryText,
@@ -517,7 +489,7 @@ export async function regenerateTrip(input: z.infer<typeof tripRegenerationInput
     const originalDayCount = getItineraryDayCount(context.itinerary.start_date ?? undefined, context.itinerary.end_date ?? undefined);
     const currentDayCount = Math.min(Math.max(context.itinerary.days.length || originalDayCount, 1), 21);
     const dayCount = dayCountMode === "current" ? currentDayCount : originalDayCount;
-    const object = await generateWithGateway(generatedItinerarySchema, buildTripRegenerationPrompt(context.itinerary, dayCount));
+    const object = generatedItinerarySchema.parse(await generateWithGateway(generatedItineraryModelSchema, buildTripRegenerationPrompt(context.itinerary, dayCount)));
 
     if (object.days.length !== dayCount) {
       throw new Error(`Expected ${dayCount} day(s), received ${object.days.length}.`);
@@ -528,7 +500,7 @@ export async function regenerateTrip(input: z.infer<typeof tripRegenerationInput
       const normalizedDay: GeneratedDay = {
         ...day,
         dayNumber: dayIndex + 1,
-        date: context.itinerary.start_date ? addDays(context.itinerary.start_date, dayIndex) : undefined,
+        date: context.itinerary.start_date ? addDays(context.itinerary.start_date, dayIndex) : null,
         activities: day.activities.map((activity, activityIndex) => ({ ...activity, sortOrder: activityIndex })),
       };
       const candidates = normalizedDay.activities.map((activity, activityIndex) => candidateFromGeneratedActivity(activity, activityIndex));
@@ -607,7 +579,8 @@ export async function regenerateDay(input: z.infer<typeof dayInputSchema>): Prom
     const context = await requireEditorContext(itineraryId);
     const day = requireDay(context.itinerary, dayId);
     await assertCanUseAiEdit(context, "regenerate_day");
-    const object = await generateWithGateway(dayAiOutputSchema, buildDayRegenerationPrompt(context.itinerary, day, "regenerate_day"));
+    const targetStopCount = targetStopCountForDayEdit(day, "regenerate_day");
+    const object = await generateWithGateway(dayAiOutputSchemaForTarget(targetStopCount), buildDayRegenerationPrompt(context.itinerary, day, "regenerate_day", targetStopCount));
     const payload = dayReplacementPreviewSchema.parse({
       kind: "day_replacement",
       day: { ...object.day, dayNumber: day.day_number, date: day.date, activities: await resolveCandidates(object.day.activities, context.itinerary) },
@@ -615,7 +588,7 @@ export async function regenerateDay(input: z.infer<typeof dayInputSchema>): Prom
       rationale: object.rationale ?? null,
     });
 
-    return createPreviewRun({ context, scope: "day", scopeId: dayId, action: "regenerate_day", payload });
+    return createPreviewRun({ context, scope: "day", scopeId: dayId, action: "regenerate_day", payload, inputSummary: { targetStopCount } });
   } catch (error) {
     return fail(error);
   }
@@ -628,7 +601,11 @@ export async function adjustDayPace(input: z.infer<typeof dayPaceInputSchema>): 
     const context = await requireEditorContext(itineraryId);
     const day = requireDay(context.itinerary, dayId);
     await assertCanUseAiEdit(context, action);
-    const object = await generateWithGateway(dayAiOutputSchema, buildDayRegenerationPrompt(context.itinerary, day, action));
+    const targetStopCount = targetStopCountForDayEdit(day, action as Extract<AiEditAction, "regenerate_day" | "relax_day" | "pack_day" | "reduce_walking">);
+    const object = await generateWithGateway(
+      dayAiOutputSchemaForTarget(targetStopCount),
+      buildDayRegenerationPrompt(context.itinerary, day, action as Extract<AiEditAction, "regenerate_day" | "relax_day" | "pack_day" | "reduce_walking">, targetStopCount),
+    );
     const payload = dayReplacementPreviewSchema.parse({
       kind: "day_replacement",
       day: { ...object.day, dayNumber: day.day_number, date: day.date, activities: await resolveCandidates(object.day.activities, context.itinerary) },
@@ -636,7 +613,7 @@ export async function adjustDayPace(input: z.infer<typeof dayPaceInputSchema>): 
       rationale: object.rationale ?? null,
     });
 
-    return createPreviewRun({ context, scope: "day", scopeId: dayId, action, payload, inputSummary: { pace } });
+    return createPreviewRun({ context, scope: "day", scopeId: dayId, action, payload, inputSummary: { pace, targetStopCount } });
   } catch (error) {
     return fail(error);
   }
@@ -676,7 +653,7 @@ export async function adjustActivityDetails(input: z.infer<typeof activityDetail
     const payload = activityDetailAdjustmentPreviewSchema.parse({
       kind: "activity_detail_adjustment",
       patch: {
-        description: object.description,
+        description: object.description ?? undefined,
         notes: object.notes,
         category: object.category,
         estimatedDurationMinutes: object.estimatedDurationMinutes,
@@ -692,6 +669,10 @@ export async function adjustActivityDetails(input: z.infer<typeof activityDetail
 }
 
 function activityInsert(itineraryId: string, dayId: string, activity: ResolvedAiActivity, sortOrder: number) {
+  if (activity.placeStatus !== "resolved" || !activity.place.googlePlaceId || typeof activity.place.latitude !== "number" || typeof activity.place.longitude !== "number") {
+    throw new Error("AI-generated activities must resolve to Google Places before they can be applied.");
+  }
+
   return {
     itinerary_id: itineraryId,
     day_id: dayId,
@@ -734,7 +715,6 @@ async function insertDayActivities(supabase: SupabaseServerClient, itineraryId: 
 }
 
 async function applyTripReplacement(supabase: SupabaseServerClient, itineraryId: string, payload: z.infer<typeof tripReplacementPreviewSchema>) {
-  await supabase.from("activity_transfer_estimates").delete().eq("itinerary_id", itineraryId);
   await supabase.from("activity_place_images").delete().eq("itinerary_id", itineraryId);
   await supabase.from("activities").delete().eq("itinerary_id", itineraryId);
   await supabase.from("itinerary_days").delete().eq("itinerary_id", itineraryId);
@@ -767,8 +747,6 @@ async function applyTripReplacement(supabase: SupabaseServerClient, itineraryId:
     if (error) throw new Error(error.message);
     await insertDayActivities(supabase, itineraryId, createdDay.id as string, day.activities);
   }
-
-  await recomputeTransferEstimatesForItinerary(supabase, itineraryId);
 }
 
 async function applyDayReplacement(supabase: SupabaseServerClient, itineraryId: string, dayId: string, payload: z.infer<typeof dayReplacementPreviewSchema>) {
@@ -778,7 +756,6 @@ async function applyDayReplacement(supabase: SupabaseServerClient, itineraryId: 
     await supabase.from("activity_place_images").delete().in("activity_id", activityIds);
   }
 
-  await supabase.from("activity_transfer_estimates").delete().eq("itinerary_id", itineraryId).eq("day_id", dayId);
   await supabase.from("activities").delete().eq("itinerary_id", itineraryId).eq("day_id", dayId);
 
   const { error } = await supabase
@@ -793,7 +770,6 @@ async function applyDayReplacement(supabase: SupabaseServerClient, itineraryId: 
 
   if (error) throw new Error(error.message);
   await insertDayActivities(supabase, itineraryId, dayId, payload.day.activities);
-  await recomputeTransferEstimatesForDay(supabase, itineraryId, dayId);
 }
 
 async function applyActivityReplacement(supabase: SupabaseServerClient, itineraryId: string, activityId: string, payload: z.infer<typeof activityReplacementPreviewSchema>, selectionId?: string) {
@@ -821,7 +797,6 @@ async function applyActivityReplacement(supabase: SupabaseServerClient, itinerar
     googlePlaceId: selected.place.googlePlaceId,
     languageCode: "en",
   });
-  await recomputeTransferEstimatesForDay(supabase, itineraryId, current.day_id as string);
 }
 
 async function applyActivityDetailAdjustment(supabase: SupabaseServerClient, itineraryId: string, activityId: string, payload: z.infer<typeof activityDetailAdjustmentPreviewSchema>) {

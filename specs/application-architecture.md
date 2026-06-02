@@ -117,7 +117,9 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Server calls Vercel AI SDK through Vercel AI Gateway using the configured Gemini model.
 - AI is instructed to return only JSON matching the itinerary schema.
 - Server validates the response with Zod.
-- Server enriches or verifies place data through Google Places when needed.
+- Server normalizes AI output into generated itinerary data, assigns verified destination/date/locale metadata, derives ordering, and resolves every initial generated stop through Google Places before persistence.
+- Server rejects generated logistics/admin stops and rejects low-confidence, unresolved, duplicate, wrong-city, missing-coordinate, or invalid generated place matches such as airports, lodging, intersections, routes, street addresses, and generic geocode-like results instead of saving them as successful generated activities.
+- Server prefers Google provider-derived place categories when available and uses AI categories only as fallback/editorial labels.
 - Server stores itinerary, days, activities, and generation metadata in Supabase.
 - Client renders the saved itinerary from database data, not raw AI output.
 - Image fields in the v0 UI render Google Places Photos when activity photo metadata is available, with local default travel imagery as fallback.
@@ -137,7 +139,8 @@ Travelplanio is a production-oriented Next.js App Router application with server
 
 ## Map and Place Search Strategy
 
-- MVP generation can use AI-provided place candidates, then enrich matches with Places API New text search and details.
+- MVP generation can use AI-provided place candidates and place queries, then enrich matches with Places API New text search and details.
+- Place enrichment uses confidence checks such as provider type, display-name fit, destination fit, and coordinate availability before treating generated stops as mapped.
 - Persist Google Place IDs, display names, addresses, coordinates, and minimal provider metadata.
 - Persist Google Places photo resource names and attribution metadata separately from temporary render URLs.
 - Render persisted coordinates in Google Maps JavaScript API with the fixed dark base style.
@@ -147,7 +150,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Consecutive activity travel times are derived from coordinate-based approximate calculations in the itinerary UI. Server recompute hooks clear stale persisted transfer estimate rows after activity add, delete, and reorder operations so the UI uses the current ordered coordinates.
 - The Google Maps instance should not depend on application theme changes because the first version has no user-facing theme switching.
 - Google Maps initialization waits until the map container has non-zero dimensions and retries route fitting when the map becomes visible.
-- If a generated place cannot be confidently matched, save the textual place data and allow later user correction.
+- If an initial generated place cannot be confidently matched to a Google Place with coordinates, reject the generation or repair/retry internally; do not persist it as a successful generated activity.
 - Phase 2 manual search should reuse the same Google Places server-side integration after an itinerary exists.
 
 ## Related Specs

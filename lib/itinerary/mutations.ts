@@ -7,7 +7,6 @@ import { z } from "zod";
 import { assertLimitAllowed, canAddActivityToDay, canAddDay } from "@/lib/billing/entitlements";
 import { requireItineraryEditorAccess, requireItineraryOwner } from "@/lib/itinerary/access";
 import { addDays } from "@/lib/itinerary/dates";
-import { recomputeTransferEstimatesForDay } from "@/lib/itinerary/transfers";
 import { findGooglePlace, getGoogleMapPoiDetails, getGooglePlaceDetails, isInvalidGooglePlaceIdError, type GooglePlaceDetails } from "@/lib/places/google";
 import { backfillGooglePlacePhotosForItinerary, upsertGooglePlacePhotoForActivity } from "@/lib/places/photo-metadata";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -69,6 +68,7 @@ async function requireGooglePlaceDetails(formData: FormData, destination: string
         label,
         secondaryText,
         description: [label, secondaryText].filter(Boolean).join(", "),
+        types: refreshed.types ?? [],
         latitude: refreshed.location?.latitude ?? null,
         longitude: refreshed.location?.longitude ?? null,
         providerPayload: refreshed,
@@ -269,7 +269,6 @@ export async function deleteActivityAction(formData: FormData) {
   await supabase.from("activities").delete().eq("id", activityId).eq("itinerary_id", itineraryId);
   if (activity?.day_id) {
     await renumberActivities(supabase, itineraryId, activity.day_id);
-    await recomputeTransferEstimatesForDay(supabase, itineraryId, activity.day_id);
   }
   revalidateItinerary(itineraryId);
 }
@@ -324,7 +323,6 @@ export async function addActivityAction(formData: FormData) {
     });
   }
 
-  await recomputeTransferEstimatesForDay(supabase, itineraryId, dayId);
   revalidateItinerary(itineraryId);
 }
 
@@ -352,6 +350,7 @@ export async function addPoiToTripAction(formData: FormData) {
     label: poi.name,
     secondaryText: poi.address,
     description: [poi.name, poi.address].filter(Boolean).join(", "),
+    types: poi.types,
     latitude: poi.latitude,
     longitude: poi.longitude,
     providerPayload: poi,
@@ -389,7 +388,6 @@ export async function addPoiToTripAction(formData: FormData) {
     });
   }
 
-  await recomputeTransferEstimatesForDay(supabase, itineraryId, dayId);
   revalidateItinerary(itineraryId);
 }
 
@@ -415,7 +413,6 @@ export async function reorderActivitiesAction(input: z.infer<typeof reorderSchem
     ),
   );
 
-  await recomputeTransferEstimatesForDay(supabase, data.itineraryId, data.dayId);
   revalidateItinerary(data.itineraryId);
 }
 

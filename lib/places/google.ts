@@ -1,4 +1,4 @@
-import type { GeneratedActivity, PersistedItinerary } from "@/lib/itinerary/schema";
+import { hasGeneratedLogisticsContent, persistedItinerarySchema, type NormalizedGeneratedActivity, type NormalizedGeneratedItinerary, type PersistedItinerary } from "@/lib/itinerary/schema";
 import {
   GoogleApiDisabledError,
   googleEndpoints,
@@ -16,7 +16,7 @@ type GooglePlaceText = {
   languageCode?: string;
 };
 
-type GooglePlace = {
+export type GooglePlace = {
   id?: string;
   name?: string;
   displayName?: GooglePlaceText;
@@ -78,11 +78,12 @@ export type GooglePlaceDestination = {
   label: string;
   secondaryText: string | null;
   description: string;
+  latitude: number | null;
+  longitude: number | null;
+  types: string[];
 };
 
 export type GooglePlaceDetails = GooglePlaceDestination & {
-  latitude: number | null;
-  longitude: number | null;
   providerPayload: unknown;
 };
 
@@ -118,6 +119,155 @@ type GooglePlacesContext = {
   requestId?: string | null;
   actorKey?: string | null;
 };
+
+const disallowedGeneratedPlaceTypes = new Set([
+  "airport",
+  "lodging",
+  "hotel",
+  "intersection",
+  "route",
+  "street_address",
+  "premise",
+  "subpremise",
+  "transit_station",
+  "train_station",
+  "subway_station",
+  "bus_station",
+  "taxi_stand",
+  "parking",
+  "country",
+  "locality",
+  "political",
+  "neighborhood",
+  "administrative_area_level_1",
+  "administrative_area_level_2",
+  "administrative_area_level_3",
+]);
+
+const cityDestinationTypes = new Set(["locality", "postal_town"]);
+
+const disallowedDestinationTypes = new Set([
+  "country",
+  "administrative_area_level_1",
+  "administrative_area_level_2",
+  "airport",
+  "lodging",
+  "hotel",
+  "tourist_attraction",
+  "point_of_interest",
+  "establishment",
+  "transit_station",
+  "train_station",
+  "subway_station",
+  "bus_station",
+]);
+
+function normalizeForMatch(value: string | null | undefined) {
+  return (value ?? "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function placeNameSimilarity(expectedName: string | null | undefined, resolvedName: string | null | undefined) {
+  const expected = normalizeForMatch(expectedName);
+  const resolved = normalizeForMatch(resolvedName);
+  if (!expected || !resolved) return 0.5;
+  if (expected === resolved || expected.includes(resolved) || resolved.includes(expected)) return 1;
+
+  const expectedTokens = new Set(expected.split(" ").filter((token) => token.length > 2));
+  const resolvedTokens = new Set(resolved.split(" ").filter((token) => token.length > 2));
+  if (!expectedTokens.size || !resolvedTokens.size) return 0;
+
+  let overlap = 0;
+  expectedTokens.forEach((token) => {
+    if (resolvedTokens.has(token)) overlap += 1;
+  });
+
+  return overlap / Math.max(expectedTokens.size, resolvedTokens.size);
+}
+
+export function getGooglePlacePrimaryType(place: { types?: string[] } | null | undefined) {
+  return place?.types?.find((type) => !["point_of_interest", "establishment"].includes(type)) ?? null;
+}
+
+export function formatGooglePlaceType(value: string | null | undefined) {
+  return value ? value.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase()) : null;
+}
+
+function isDisallowedGeneratedPlace(place: GooglePlace | null | undefined) {
+  return (place?.types ?? []).some((type) => disallowedGeneratedPlaceTypes.has(type));
+}
+
+function distanceKm(from: { latitude: number; longitude: number }, to: { latitude: number; longitude: number }) {
+  const earthRadiusKm = 6371;
+  const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
+  const fromLat = toRadians(from.latitude);
+  const toLat = toRadians(to.latitude);
+  const deltaLat = toRadians(to.latitude - from.latitude);
+  const deltaLng = toRadians(to.longitude - from.longitude);
+  const haversine = Math.sin(deltaLat / 2) ** 2 + Math.cos(fromLat) * Math.cos(toLat) * Math.sin(deltaLng / 2) ** 2;
+  return 2 * earthRadiusKm * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
+}
+
+function scoreGeneratedPlaceCandidate(place: GooglePlace, expectedName: string | null | undefined) {
+  const latitude = place.location?.latitude;
+  const longitude = place.location?.longitude;
+  if (!place.id || !place.displayName?.text || typeof latitude !== "number" || typeof longitude !== "number") {
+    return -1;
+  }
+
+  if (isDisallowedGeneratedPlace(place)) {
+    return -1;
+  }
+
+  const similarity = placeNameSimilarity(expectedName, place.displayName.text);
+  if (expectedName && similarity < 0.22) {
+    return -1;
+  }
+
+  const primaryType = getGooglePlacePrimaryType(place);
+  const typeScore = primaryType ? 0.35 : 0.1;
+  return similarity + typeScore;
+}
+
+function normalizeGooglePlaceDetails(place: GooglePlace): GooglePlaceDetails | null {
+  if (!place.id || !place.displayName?.text) {
+    return null;
+  }
+
+  return {
+    placeId: place.id,
+    label: place.displayName.text,
+    secondaryText: place.formattedAddress ?? null,
+    description: [place.displayName.text, place.formattedAddress].filter(Boolean).join(", "),
+    types: place.types ?? [],
+    latitude: place.location?.latitude ?? null,
+    longitude: place.location?.longitude ?? null,
+    providerPayload: place,
+  };
+}
+
+export function isGooglePlaceCityDestination(place: { types?: string[] } | null | undefined) {
+  const types = place?.types ?? [];
+
+  if (!types.length) {
+    return true;
+  }
+
+  if (types.some((type) => cityDestinationTypes.has(type))) {
+    return true;
+  }
+
+  if (types.some((type) => disallowedDestinationTypes.has(type))) {
+    return false;
+  }
+
+  return false;
+}
 
 export function isInvalidGooglePlaceIdError(error: unknown) {
   const message = error instanceof Error ? error.message : String(error);
@@ -334,6 +484,108 @@ export async function findGooglePlace(query: string, languageCode = "en", contex
   }
 }
 
+export async function findGooglePlaces(query: string, languageCode = "en", context?: GooglePlacesContext, maxResultCount = 5): Promise<GooglePlace[]> {
+  const trimmedQuery = query.trim();
+
+  if (!trimmedQuery) {
+    return [];
+  }
+
+  try {
+    return await searchTextGooglePlaces({
+      textQuery: trimmedQuery,
+      languageCode,
+      fieldMask: googleFieldMasks.textSearchBasic,
+      maxResultCount,
+      source: context?.source ?? "places.placeResolutionCandidates",
+      sku: googleSku.textSearchPro,
+      context,
+    });
+  } catch (error) {
+    if (error instanceof GoogleApiDisabledError) {
+      return [];
+    }
+
+    throw error;
+  }
+}
+
+function compactUniqueStrings(values: Array<string | null | undefined>) {
+  const seen = new Set<string>();
+  const result: string[] = [];
+
+  values.forEach((value) => {
+    const trimmed = value?.trim();
+    if (!trimmed) {
+      return;
+    }
+
+    const key = normalizeForMatch(trimmed);
+    if (!key || seen.has(key)) {
+      return;
+    }
+
+    seen.add(key);
+    result.push(trimmed);
+  });
+
+  return result;
+}
+
+function bestGeneratedPlaceCandidate(places: GooglePlace[], expectedName: string | null | undefined) {
+  return places
+    .map((place) => ({ place, score: scoreGeneratedPlaceCandidate(place, expectedName) }))
+    .filter((candidate) => candidate.score >= 0)
+    .sort((a, b) => b.score - a.score)[0]?.place ?? null;
+}
+
+export async function findItineraryGooglePlace(input: {
+  query: string;
+  alternateQueries?: string[];
+  expectedName?: string | null;
+  languageCode?: string;
+  context?: GooglePlacesContext;
+}): Promise<GooglePlaceDetails | null> {
+  const queries = compactUniqueStrings([input.query, ...(input.alternateQueries ?? [])]);
+  const languageCode = input.languageCode ?? "en";
+  const searches: Array<{ query: string; places: GooglePlace[] }> = [];
+
+  for (const query of queries) {
+    const places = await findGooglePlaces(query, languageCode, input.context, 5);
+    searches.push({ query, places });
+
+    const best = bestGeneratedPlaceCandidate(places, input.expectedName);
+    if (best) {
+      return normalizeGooglePlaceDetails(best);
+    }
+  }
+
+  for (const search of searches) {
+    const best = bestGeneratedPlaceCandidate(search.places, null);
+    if (best) {
+      return normalizeGooglePlaceDetails(best);
+    }
+  }
+
+  return null;
+}
+
+export function isUsableGeneratedPlaceDetails(place: GooglePlaceDetails | null, expectedName?: string | null) {
+  if (!place) return false;
+  const payload = place.providerPayload as GooglePlace | null;
+  return scoreGeneratedPlaceCandidate(
+    {
+      id: place.placeId,
+      displayName: { text: place.label },
+      formattedAddress: place.secondaryText ?? undefined,
+      location: typeof place.latitude === "number" && typeof place.longitude === "number" ? { latitude: place.latitude, longitude: place.longitude } : undefined,
+      types: payload?.types,
+      rating: payload?.rating,
+    },
+    expectedName,
+  ) >= 0;
+}
+
 export async function autocompleteGooglePlaces(
   input: string,
   languageCode = "en",
@@ -426,6 +678,9 @@ export async function getGooglePlaceDestination(placeId: string, languageCode = 
     label: place.displayName.text,
     secondaryText: place.formattedAddress ?? null,
     description: [place.displayName.text, place.formattedAddress].filter(Boolean).join(", "),
+    latitude: place.location?.latitude ?? null,
+    longitude: place.location?.longitude ?? null,
+    types: place.types ?? [],
   };
 }
 
@@ -450,6 +705,7 @@ export async function getGooglePlaceDetails(placeId: string, languageCode = "en"
     label: place.displayName.text,
     secondaryText: place.formattedAddress ?? null,
     description: [place.displayName.text, place.formattedAddress].filter(Boolean).join(", "),
+    types: place.types ?? [],
     latitude: place.location?.latitude ?? null,
     longitude: place.location?.longitude ?? null,
     providerPayload: place,
@@ -599,47 +855,161 @@ export async function getGooglePlacePhotoMetadata(placeId: string): Promise<Goog
   };
 }
 
-function buildPlaceQuery(activity: GeneratedActivity, destination: string) {
-  return [activity.place.name, activity.place.address, destination].filter(Boolean).join(", ");
+function buildGeneratedPlaceQueries(activity: NormalizedGeneratedActivity, destination: string) {
+  return compactUniqueStrings([
+    activity.placeQuery,
+    [activity.placeQuery, destination].filter(Boolean).join(", "),
+    [activity.place.name, destination].filter(Boolean).join(", "),
+    [activity.title, destination].filter(Boolean).join(", "),
+    [activity.place.name, activity.place.address, destination].filter(Boolean).join(", "),
+  ]);
 }
 
-export async function enrichItineraryPlaces(itinerary: PersistedItinerary): Promise<PersistedItinerary> {
-  let enrichedCount = 0;
-  const days = await Promise.all(
-    itinerary.days.map(async (day) => ({
-      ...day,
-      activities: await Promise.all(
-        day.activities.map(async (activity) => {
-          const place = await findGooglePlace(buildPlaceQuery(activity, itinerary.destination), itinerary.locale);
-
-          if (!place) {
-            return activity;
-          }
-
-          if (typeof place.location?.latitude === "number" && typeof place.location?.longitude === "number") {
-            enrichedCount += 1;
-          }
-
-          return {
-            ...activity,
-            place: {
-              ...activity.place,
-              name: place.displayName?.text ?? activity.place.name,
-              address: place.formattedAddress ?? activity.place.address,
-              latitude: place.location?.latitude ?? activity.place.latitude,
-              longitude: place.location?.longitude ?? activity.place.longitude,
-              googlePlaceId: place.id ?? activity.place.googlePlaceId,
-              providerPayload: place,
-            },
-          };
-        }),
-      ),
-    })),
-  );
-
-  if (enrichedCount === 0) {
-    throw new Error("Google Places API (New) did not return coordinates for the generated itinerary.");
+function buildGeneratedRepairQueries(activity: NormalizedGeneratedActivity, destination: string) {
+  if (activity.type === "meal") {
+    const meal = activity.timeSlot === "dinner" ? "dinner" : "lunch";
+    return compactUniqueStrings([
+      `best ${meal} restaurants in ${destination}`,
+      `popular restaurants in ${destination}`,
+      `local food halls markets restaurants in ${destination}`,
+    ]);
   }
 
-  return { ...itinerary, days };
+  return compactUniqueStrings([
+    [activity.category, destination].filter(Boolean).join(", "),
+    `top tourist attractions in ${destination}`,
+    `museums landmarks viewpoints parks in ${destination}`,
+    `best things to do in ${destination}`,
+  ]);
+}
+
+function isGeneratedPlaceInDestination(place: GooglePlaceDetails, destinationCoordinates: { latitude: number; longitude: number }) {
+  return (
+    typeof place.latitude === "number" &&
+    typeof place.longitude === "number" &&
+    distanceKm({ latitude: place.latitude, longitude: place.longitude }, destinationCoordinates) <= 80
+  );
+}
+
+async function findGeneratedPlaceFromQueries(input: {
+  queries: string[];
+  expectedName?: string | null;
+  languageCode: string;
+  context: GooglePlacesContext;
+  destinationCoordinates: { latitude: number; longitude: number };
+  seenPlaceIds: Set<string>;
+}) {
+  for (const query of input.queries) {
+    const places = await findGooglePlaces(query, input.languageCode, input.context, 8);
+    const ranked = places
+      .map((place) => ({ place, score: scoreGeneratedPlaceCandidate(place, input.expectedName) }))
+      .filter((candidate) => candidate.score >= 0)
+      .sort((a, b) => b.score - a.score);
+
+    for (const candidate of ranked) {
+      const place = normalizeGooglePlaceDetails(candidate.place);
+      if (!place || input.seenPlaceIds.has(place.placeId) || !isGeneratedPlaceInDestination(place, input.destinationCoordinates)) {
+        continue;
+      }
+
+      return place;
+    }
+  }
+
+  return null;
+}
+
+function repairedGeneratedActivity(activity: NormalizedGeneratedActivity, place: GooglePlaceDetails, googleCategory: string | null) {
+  if (activity.type === "meal") {
+    const mealLabel = activity.timeSlot === "dinner" ? "Dinner" : "Lunch";
+    return {
+      ...activity,
+      title: `${mealLabel} at ${place.label}`.slice(0, 180),
+      description: `Take a relaxed ${mealLabel.toLowerCase()} at ${place.label} before continuing the day's route.`.slice(0, 700),
+      category: googleCategory ?? activity.category ?? "Restaurant",
+    };
+  }
+
+  return {
+    ...activity,
+    title: place.label.slice(0, 180),
+    description: `Explore ${place.label}, with time to enjoy the area and nearby highlights before continuing the route.`.slice(0, 700),
+    category: googleCategory ?? activity.category ?? "Place",
+  };
+}
+
+export async function enrichItineraryPlaces(
+  itinerary: NormalizedGeneratedItinerary,
+  destinationAnchor: { latitude: number | null; longitude: number | null },
+): Promise<PersistedItinerary> {
+  if (typeof destinationAnchor.latitude !== "number" || typeof destinationAnchor.longitude !== "number") {
+    throw new Error("Selected itinerary destination did not include Google Place coordinates.");
+  }
+  const destinationCoordinates = {
+    latitude: destinationAnchor.latitude,
+    longitude: destinationAnchor.longitude,
+  };
+
+  const days = await Promise.all(
+    itinerary.days.map(async (day) => {
+      const seenPlaceIds = new Set<string>();
+      const activities = [];
+
+      for (const [activityIndex, activity] of day.activities.entries()) {
+        const needsRepair = hasGeneratedLogisticsContent(activity.title, activity.description, activity.category, activity.placeQuery, activity.place.name, activity.place.address);
+        let place = needsRepair
+          ? null
+          : await findGeneratedPlaceFromQueries({
+              queries: buildGeneratedPlaceQueries(activity, itinerary.destination),
+              expectedName: activity.place.name,
+              languageCode: itinerary.locale,
+              context: { source: "places.generatedActivityResolution" },
+              destinationCoordinates,
+              seenPlaceIds,
+            });
+        let repaired = needsRepair;
+
+        if (!place) {
+          place = await findGeneratedPlaceFromQueries({
+            queries: buildGeneratedRepairQueries(activity, itinerary.destination),
+            expectedName: null,
+            languageCode: itinerary.locale,
+            context: { source: "places.generatedActivityRepair" },
+            destinationCoordinates,
+            seenPlaceIds,
+          });
+          repaired = Boolean(place);
+        }
+
+        if (!place) {
+          throw new Error(`Generated stop ${activityIndex + 1} on day ${day.dayNumber} could not be resolved to a Google Place with coordinates.`);
+        }
+
+        seenPlaceIds.add(place.placeId);
+
+        const providerPayload = place.providerPayload as GooglePlace | null;
+        const googleCategory = formatGooglePlaceType(getGooglePlacePrimaryType(providerPayload));
+        const resolvedActivity = repaired ? repairedGeneratedActivity(activity, place, googleCategory) : { ...activity, category: googleCategory ?? activity.category };
+
+        activities.push({
+          ...resolvedActivity,
+          place: {
+            name: place.label,
+            address: place.secondaryText ?? null,
+            latitude: place.latitude,
+            longitude: place.longitude,
+            googlePlaceId: place.placeId,
+            providerPayload: place.providerPayload,
+          },
+        });
+      }
+
+      return {
+        ...day,
+        activities,
+      };
+    }),
+  );
+
+  return persistedItinerarySchema.parse({ ...itinerary, days });
 }

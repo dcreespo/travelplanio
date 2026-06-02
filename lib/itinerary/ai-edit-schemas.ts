@@ -1,7 +1,10 @@
 import { z } from "zod";
 
-import { activityTypeSchema, timeSlotSchema } from "@/lib/itinerary/schema";
+import { activityTypeSchema, hasGeneratedLogisticsContent, timeSlotSchema } from "@/lib/itinerary/schema";
 import { MAX_ACTIVITIES_PER_DAY } from "@/lib/billing/plans";
+
+export const AI_SUGGESTION_COUNT = 3;
+export const AI_ACTIVITY_REPLACEMENT_COUNT = 3;
 
 export const aiEditScopeSchema = z.enum(["trip", "title", "day", "activity"]);
 
@@ -22,32 +25,35 @@ export const aiEditActionSchema = z.enum([
 export const titleSuggestionSchema = z.object({
   id: z.string().min(1),
   title: z.string().trim().min(1).max(160),
-  rationale: z.string().trim().max(240).optional(),
+  rationale: z.string().trim().max(240).nullable(),
 });
 
 export const titleSuggestionsPreviewSchema = z.object({
   kind: z.literal("title_suggestions"),
-  suggestions: z.array(titleSuggestionSchema).min(1).max(6),
+  suggestions: z.array(titleSuggestionSchema).length(AI_SUGGESTION_COUNT),
 });
 
 export const dayTitleDescriptionSuggestionSchema = z.object({
   id: z.string().min(1),
   title: z.string().trim().min(1).max(180),
   summary: z.string().trim().min(1).max(900),
-  rationale: z.string().trim().max(240).optional(),
+  rationale: z.string().trim().max(240).nullable(),
 });
 
 export const dayTitleDescriptionSuggestionsPreviewSchema = z.object({
   kind: z.literal("day_title_description_suggestions"),
-  suggestions: z.array(dayTitleDescriptionSuggestionSchema).min(1).max(6),
+  suggestions: z.array(dayTitleDescriptionSuggestionSchema).length(AI_SUGGESTION_COUNT),
 });
 
 export const aiPlaceSchema = z.object({
-  name: z.string().min(1),
-  address: z.string().min(1).nullable().optional(),
-  latitude: z.number().min(-90).max(90).nullable().optional(),
-  longitude: z.number().min(-180).max(180).nullable().optional(),
-  googlePlaceId: z.string().min(1).nullable().optional(),
+  name: z.string().trim().min(1).max(160),
+  address: z.string().trim().min(1).max(240).nullable(),
+});
+
+export const resolvedAiPlaceSchema = aiPlaceSchema.extend({
+  latitude: z.number().min(-90).max(90).nullable(),
+  longitude: z.number().min(-180).max(180).nullable(),
+  googlePlaceId: z.string().trim().min(1).nullable(),
   providerPayload: z.unknown().optional(),
 });
 
@@ -57,25 +63,34 @@ export const aiActivityCandidateSchema = z.object({
   timeSlot: timeSlotSchema,
   title: z.string().trim().min(1).max(180),
   description: z.string().trim().min(1).max(700),
-  category: z.string().trim().min(1).max(80),
-  notes: z.string().trim().max(700).nullable().optional(),
-  estimatedDurationMinutes: z.number().int().positive().max(720).nullable().optional(),
+  category: z.string().trim().min(1).max(80).nullable(),
+  notes: z.string().trim().max(700).nullable(),
+  estimatedDurationMinutes: z.number().int().positive().max(720),
   sortOrder: z.number().int().nonnegative(),
   placeQuery: z.string().trim().min(1).max(240),
   place: aiPlaceSchema,
-  rationale: z.string().trim().max(400).nullable().optional(),
+  rationale: z.string().trim().max(400).nullable(),
+}).superRefine((activity, context) => {
+  if (hasGeneratedLogisticsContent(activity.title, activity.description, activity.category, activity.notes, activity.placeQuery, activity.place.name, activity.place.address)) {
+    context.addIssue({
+      code: "custom",
+      message: "AI activity candidates must be visitable places, not travel logistics.",
+    });
+  }
 });
 
-export const placeResolutionStatusSchema = z.enum(["resolved", "unmapped_text_only", "needs_place_selection"]);
+export const placeResolutionStatusSchema = z.enum(["resolved", "unmapped_text_only"]);
 
-export const resolvedAiActivitySchema = aiActivityCandidateSchema.extend({
+export const resolvedAiActivitySchema = aiActivityCandidateSchema.safeExtend({
+  category: z.string().trim().min(1).max(80),
+  place: resolvedAiPlaceSchema,
   placeStatus: placeResolutionStatusSchema,
   placeResolutionMessage: z.string().trim().max(300).nullable().optional(),
 });
 
 export const aiEditableDaySchema = z.object({
   dayNumber: z.number().int().positive(),
-  date: z.string().date().nullable().optional(),
+  date: z.string().date().nullable(),
   title: z.string().trim().min(1).max(180),
   summary: z.string().trim().min(1).max(900),
   activities: z.array(aiActivityCandidateSchema).min(1).max(MAX_ACTIVITIES_PER_DAY),
@@ -106,7 +121,7 @@ export const tripReplacementPreviewSchema = z.object({
 
 export const activityReplacementPreviewSchema = z.object({
   kind: z.literal("activity_replacement"),
-  candidates: z.array(resolvedAiActivitySchema).min(1).max(4),
+  candidates: z.array(resolvedAiActivitySchema).length(AI_ACTIVITY_REPLACEMENT_COUNT),
   warning: z.string().trim().max(400).nullable().optional(),
 });
 

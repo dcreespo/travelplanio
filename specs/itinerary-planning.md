@@ -49,7 +49,7 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Approximate total time is derived from activity durations plus the same coordinate-based approximate transfer times displayed between consecutive stops. Missing coordinates contribute 0 transfer minutes rather than blocking the total.
 - Empty itinerary days still count as days, but contribute 0 stops and 0 minutes.
 - Users switch days with informative horizontally scrollable day tabs that show the day number plus secondary metadata such as weekday, flexible dates, stop count, or empty state.
-- Users scan selected-day activities through compact timeline-style stop cards.
+- Users scan selected-day activities through compact timeline-style stop cards. Unselected cards show essential planning information only, such as category, description, duration, and address; rich provider details such as rating, opening state, hours, phone, and website are reserved for selected/detail surfaces.
 - Users see approximate travel time between consecutive activities from coordinate-based calculations with mode-aware labels for walking, transit, and driving. Google Routes is not called for these estimates.
 - The selected activity card has a stronger visual state and may expand to show richer detail or imagery.
 - Users can view selected-day activity locations and route order on a supporting map.
@@ -77,14 +77,17 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 
 - The AI returns structured JSON only, never free text.
 - AI editing actions return structured JSON only, never free text directly persisted as itinerary data.
-- The JSON includes itinerary title, destination, day summaries, activities, meal stops, place names, approximate addresses, coordinates when available, activity categories, short descriptions, and ordering metadata.
+- The AI JSON includes itinerary title, day summaries, activities, meal stops, searchable place queries, place names, approximate address or neighborhood hints, fallback categories, realistic durations, and short descriptions; the server owns verified destination, dates, locale, ordering, Google Place IDs, coordinates, provider payloads, and persisted metadata.
 - Activity order should form a logical route for the day.
 - Lunch and dinner stops should be placed logically between surrounding activities.
+- Generated itinerary stops must be visitable trip experiences, not logistics/admin chores such as airport arrival, hotel check-in, luggage storage, transfer-only, commute-only, lodging, or generic get-settled activities.
 - Generated content should be suitable for card-based presentation.
 - Invalid AI responses are rejected and not saved.
 - Destructive or large AI edits such as full-trip regeneration, day replacement, and activity replacement are previewed before the user explicitly applies them.
-- AI title suggestions update only the itinerary title selected by the user.
-- AI day title and description suggestions update only the selected day title and summary selected by the user.
+- AI title suggestions return exactly 3 options and update only the itinerary title selected by the user.
+- AI day title and description suggestions return exactly 3 options and update only the selected day title and summary selected by the user.
+- AI activity replacement and nearby alternative previews return exactly 3 candidates.
+- AI day edit previews use a server-computed exact target stop count: regeneration and walking reduction preserve the current stop count, relaxed days reduce density, and packed days increase density within the 12-stop day limit.
 - AI activity detail adjustments do not change mapped place fields unless the selected action is explicitly replacement or nearby alternative.
 - The MVP uses Gemini 3.1 Flash Lite through Vercel AI Gateway.
 
@@ -96,7 +99,10 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Manual activity place suggestions use Places API New autocomplete scoped to the itinerary destination so users see places, landmarks, restaurants, and activities in the trip city rather than city-only autocomplete results.
 - Map POI discovery uses native Google Maps JavaScript API POI labels/icons on the dark map; selected POI details and add-to-trip validation still use server-side Google Places routes.
 - Google Places Photos are the primary image provider for activities with valid Google Place IDs.
-- AI-suggested new or replacement mapped activities are resolved and validated through Google Places before they become map-visible activities, with app-level dedupe and rate limits applied through the Google gateway.
+- Initial AI-generated itinerary activities must all resolve to valid Google Places with coordinates before persistence; unresolved, wrong-city, missing-coordinate, duplicate, or invalid generated stops reject the generation instead of saving broken mapped activities.
+- AI-suggested new or replacement mapped activities are resolved and validated through Google Places before they become persisted or map-visible activities, with app-level dedupe and rate limits applied through the Google gateway.
+- AI-suggested place resolution prefers valid POI-like Google Places results and rejects invalid generated-stop types such as airports, lodging/hotels, intersections, routes, street addresses, and generic geocode-like results.
+- Google-derived place type is the primary persisted category when available; AI category is a fallback/editorial label only when Google does not provide a useful type.
 - Photo metadata is stored as durable provider references and attribution data, while renderable media is resolved server-side through safe application routes.
 - Dashboard hero images prefer the first Day 1 activity photo, then the first mapped activity photo, then local fallback imagery.
 - Collaborator itinerary views may render the same place photos only through access-checked server routes.
@@ -111,7 +117,7 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - The map shows a polished straight-line route with a casing/halo layer and brighter inner line following the visible pin numbers.
 - The map renders only the selected day by default and fits bounds to selected-day coordinates on first load, selected-day change, mobile map reveal, and explicit Center route. Route fitting should happen as one stable camera operation without zoom-in/zoom-out bouncing, and manual panning should not snap back until Center route is clicked.
 - Place data should store enough provider metadata to avoid re-querying for every page load, and rich Google details should be requested only for explicit detail interactions when enabled.
-- Missing coordinates can be resolved server-side through Google Places before saving when possible.
+- Generated itinerary coordinates are persisted only from Google Places or another server-owned provider source; AI-provided coordinates are not accepted.
 - Manual place addition is not available before the first itinerary has been generated.
 
 ## Editing Constraints

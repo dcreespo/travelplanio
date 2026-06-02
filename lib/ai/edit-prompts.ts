@@ -2,15 +2,15 @@ import type { ItineraryActivity, ItineraryDay, ItineraryViewModel } from "@/comp
 import type { AiEditAction } from "@/lib/itinerary/ai-edit-schemas";
 
 export const aiEditPromptVersions: Record<AiEditAction, string> = {
-  regenerate_trip: "travelplanio-trip-regenerate-v2",
-  generate_title_suggestions: "travelplanio-title-suggestions-v1",
-  generate_day_title_description_suggestions: "travelplanio-day-title-description-v1",
-  regenerate_day: "travelplanio-day-regenerate-v2",
-  relax_day: "travelplanio-day-pace-v2",
-  pack_day: "travelplanio-day-pace-v2",
-  reduce_walking: "travelplanio-day-pace-v2",
-  replace_activity: "travelplanio-activity-replacement-v2",
-  nearby_activity_alternative: "travelplanio-activity-replacement-v2",
+  regenerate_trip: "travelplanio-trip-regenerate-v3",
+  generate_title_suggestions: "travelplanio-title-suggestions-v2",
+  generate_day_title_description_suggestions: "travelplanio-day-title-description-v2",
+  regenerate_day: "travelplanio-day-regenerate-v3",
+  relax_day: "travelplanio-day-pace-v3",
+  pack_day: "travelplanio-day-pace-v3",
+  reduce_walking: "travelplanio-day-pace-v3",
+  replace_activity: "travelplanio-activity-replacement-v3",
+  nearby_activity_alternative: "travelplanio-activity-replacement-v3",
   shorten_activity: "travelplanio-activity-details-v1",
   make_activity_immersive: "travelplanio-activity-details-v1",
 };
@@ -57,12 +57,17 @@ function compactTrip(itinerary: ItineraryViewModel) {
 }
 
 const structuredRules = `Return structured JSON only matching the requested schema.
+Include every schema key. Use null for nullable fields when the value is unknown or intentionally empty; do not omit keys.
 Use English.
-Use real, specific places.
-Do not invent precise coordinates.
+Use real, specific, visitable places.
+Every stop must be one mappable place with an official public name searchable on Google Maps.
+Do not propose airports, hotel check-in, lodging, luggage, transfer-only, arrival/departure, commute-only, taxi/rideshare, or generic "get settled" stops.
+Do not include coordinates.
 Every activity needs a placeQuery that can be searched in Google Places.
-Leave googlePlaceId null unless you are copying an existing Google Place ID from the current itinerary context. Never guess or invent Google Place IDs.
-Use zero-based sortOrder values within the output day.
+Do not include Google Place IDs. The server resolves all provider identifiers from Google Places.
+Include estimatedDurationMinutes for every activity.
+Use category only as a fallback editorial label; use null when no useful category is available.
+Use zero-based sortOrder values within the output day only when the schema asks for sortOrder.
 activity type is "activity" for attractions and "meal" for lunch or dinner.
 timeSlot must be morning, lunch, afternoon, or dinner.`;
 
@@ -75,7 +80,7 @@ Hard constraints:
 - Preserve destination: ${itinerary.destination}
 - Preserve date range: ${itinerary.start_date ?? "flexible"} through ${itinerary.end_date ?? "flexible"}
 - Generate exactly ${dayCount} day(s).
-- Each day should usually contain 6 stops: 2 morning activities, lunch, 2 afternoon activities, dinner.
+- Each day must contain exactly 6 stops in this order: 2 morning activities, 1 lunch meal, 2 afternoon activities, 1 dinner meal.
 - Keep the route practical and minimize backtracking.
 
 Current itinerary context:
@@ -85,8 +90,9 @@ ${JSON.stringify(compactTrip(itinerary))}`;
 export function buildTitleSuggestionsPrompt(itinerary: ItineraryViewModel) {
   return `Generate concise alternative trip titles for this Travelplanio itinerary.
 
-Return 3 to 6 suggestions. Do not change itinerary content.
+Return exactly 3 suggestions. Do not change itinerary content.
 Titles should be specific to the destination, dates, day themes, and activity mix.
+Return rationale as one short sentence or null. Do not include rationale in the title text.
 
 Current itinerary context:
 ${JSON.stringify(compactTrip(itinerary))}`;
@@ -101,8 +107,9 @@ export function buildDayTitleDescriptionSuggestionsPrompt(itinerary: ItineraryVi
 
   return `Generate alternative day titles and descriptions for one selected Travelplanio itinerary day.
 
-Return 3 to 6 suggestions. Do not change itinerary content.
+Return exactly 3 suggestions. Do not change itinerary content.
 Titles and descriptions should be specific to the destination, selected day date, activity mix, and neighboring-day context.
+Return rationale as one short sentence or null. Do not include rationale in the title or summary text.
 
 Hard constraints:
 - Preserve trip destination: ${itinerary.destination}
@@ -120,12 +127,12 @@ Selected day:
 ${JSON.stringify(compactDay(day))}`;
 }
 
-export function buildDayRegenerationPrompt(itinerary: ItineraryViewModel, day: ItineraryDay, action: Extract<AiEditAction, "regenerate_day" | "relax_day" | "pack_day" | "reduce_walking">) {
+export function buildDayRegenerationPrompt(itinerary: ItineraryViewModel, day: ItineraryDay, action: Extract<AiEditAction, "regenerate_day" | "relax_day" | "pack_day" | "reduce_walking">, targetStopCount: number) {
   const actionInstruction: Record<typeof action, string> = {
     regenerate_day: "Create a fresh replacement for the selected day while preserving trip-level context.",
-    relax_day: "Make the selected day more relaxed. Prefer fewer or shorter stops where appropriate, keep the route coherent, and avoid overpacking.",
-    pack_day: "Make the selected day more packed. Add or replace stops up to a maximum of 12 activities while keeping route order practical.",
-    reduce_walking: "Reduce walking where feasible. Prefer closer alternatives, better ordering, or transit-friendly substitutions. If coordinates are missing, make a best-effort route-aware suggestion and explain the limitation in the rationale.",
+    relax_day: "Make the selected day more relaxed with the target stop count, keep the route coherent, and avoid overpacking.",
+    pack_day: "Make the selected day more packed with the target stop count while keeping route order practical.",
+    reduce_walking: "Reduce walking where feasible. Prefer reordering or nearby alternatives before replacing anchor stops. If coordinates are missing, make a best-effort route-aware suggestion and explain the limitation in the rationale.",
   };
 
   return `Create a selected-day AI edit preview for a Travelplanio itinerary.
@@ -140,7 +147,9 @@ Hard constraints:
 - Apply only to Day ${day.day_number}.
 - Preserve the selected day date unless a same-trip date correction is clearly required.
 - Do not change other days.
-- Return between 1 and 12 activities.
+- Return exactly ${targetStopCount} activities.
+- Preserve lunch and dinner when the target stop count allows meal structure.
+- Do not stack all extra packed-day stops in one time slot.
 
 Trip context:
 ${JSON.stringify({ ...compactTrip(itinerary), days: itinerary.days.map((candidate) => ({ id: candidate.id, dayNumber: candidate.day_number, title: candidate.title, summary: candidate.summary })) })}
@@ -167,8 +176,9 @@ ${action === "nearby_activity_alternative" ? "Prefer alternatives near the curre
 Hard constraints:
 - Apply only to the selected activity.
 - Keep the same day membership.
-- Prefer the same activity type and time slot unless a meal/stop fit clearly requires otherwise.
-- Return 2 to 4 candidates.
+- Preserve the selected activity type and time slot unless the selected activity is a meal and a better meal candidate requires lunch/dinner alignment.
+- Return exactly 3 candidates.
+- Return rationale as one short sentence or null.
 
 Trip context:
 ${JSON.stringify({ id: itinerary.id, destination: itinerary.destination, startDate: itinerary.start_date, endDate: itinerary.end_date })}
@@ -187,6 +197,7 @@ export function buildActivityDetailPrompt(itinerary: ItineraryViewModel, day: It
   return `Create a non-place detail adjustment for one Travelplanio itinerary stop.
 
 Return structured JSON only. Do not change mapped place data.
+Include every schema key. Use null for nullable fields when the value is unknown or intentionally unchanged; do not omit keys.
 
 Action: ${action}
 ${action === "shorten_activity" ? "Make this stop shorter and easier to fit into the route." : "Make this stop more immersive with richer visit guidance."}
