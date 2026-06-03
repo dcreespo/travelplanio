@@ -1,4 +1,4 @@
-import { hasGeneratedLogisticsContent, persistedItinerarySchema, type NormalizedGeneratedActivity, type NormalizedGeneratedItinerary, type PersistedItinerary } from "@/lib/itinerary/schema";
+import { hasGeneratedLogisticsContent, persistedItinerarySchema, type NormalizedGeneratedItinerary, type PersistedItinerary } from "@/lib/itinerary/schema";
 import {
   GoogleApiDisabledError,
   googleEndpoints,
@@ -286,7 +286,9 @@ type DestinationScope = {
   viewportBufferKm: number;
 };
 
-function createDestinationScope(input: {
+export type GooglePlaceDestinationScope = DestinationScope;
+
+export function createGooglePlaceDestinationScope(input: {
   latitude: number | null;
   longitude: number | null;
   viewport?: GooglePlaceViewport | null;
@@ -985,7 +987,20 @@ export async function getGooglePlacePhotoMetadata(placeId: string): Promise<Goog
   };
 }
 
-function buildGeneratedPlaceQueries(activity: NormalizedGeneratedActivity, destination: string) {
+type GoogleResolvableActivityCandidate = {
+  type: "activity" | "meal";
+  timeSlot: "morning" | "lunch" | "afternoon" | "dinner";
+  title: string;
+  description?: string | null;
+  category?: string | null;
+  placeQuery: string;
+  place: {
+    name: string;
+    address?: string | null;
+  };
+};
+
+function buildGeneratedPlaceQueries(activity: GoogleResolvableActivityCandidate, destination: string) {
   return compactUniqueStrings([
     activity.placeQuery,
     [activity.placeQuery, destination].filter(Boolean).join(", "),
@@ -995,7 +1010,7 @@ function buildGeneratedPlaceQueries(activity: NormalizedGeneratedActivity, desti
   ]);
 }
 
-function buildGeneratedRepairQueries(activity: NormalizedGeneratedActivity, destination: string) {
+function buildGeneratedRepairQueries(activity: GoogleResolvableActivityCandidate, destination: string) {
   if (activity.type === "meal") {
     const meal = activity.timeSlot === "dinner" ? "dinner" : "lunch";
     return compactUniqueStrings([
@@ -1046,7 +1061,7 @@ async function findGeneratedPlaceFromQueries(input: {
   return null;
 }
 
-function repairedGeneratedActivity(activity: NormalizedGeneratedActivity, place: GooglePlaceDetails, googleCategory: string | null) {
+function repairedGeneratedActivity<TActivity extends GoogleResolvableActivityCandidate>(activity: TActivity, place: GooglePlaceDetails, googleCategory: string | null): TActivity {
   if (activity.type === "meal") {
     const mealLabel = activity.timeSlot === "dinner" ? "Dinner" : "Lunch";
     return {
@@ -1054,7 +1069,7 @@ function repairedGeneratedActivity(activity: NormalizedGeneratedActivity, place:
       title: `${mealLabel} at ${place.label}`.slice(0, 180),
       description: `Take a relaxed ${mealLabel.toLowerCase()} at ${place.label} before continuing the day's route.`.slice(0, 700),
       category: googleCategory ?? activity.category ?? "Restaurant",
-    };
+    } as TActivity;
   }
 
   return {
@@ -1062,6 +1077,61 @@ function repairedGeneratedActivity(activity: NormalizedGeneratedActivity, place:
     title: place.label.slice(0, 180),
     description: `Explore ${place.label}, with time to enjoy the area and nearby highlights before continuing the route.`.slice(0, 700),
     category: googleCategory ?? activity.category ?? "Place",
+  } as TActivity;
+}
+
+export async function resolveGeneratedActivityPlace<TActivity extends GoogleResolvableActivityCandidate>(input: {
+  activity: TActivity;
+  destination: string;
+  locale: string;
+  destinationScope: DestinationScope;
+  seenPlaceIds: Set<string>;
+  source: string;
+  context?: GooglePlacesContext;
+}): Promise<{ activity: TActivity; place: GooglePlaceDetails; repaired: boolean } | null> {
+  const needsRepair = hasGeneratedLogisticsContent(
+    input.activity.title,
+    input.activity.description,
+    input.activity.category,
+    input.activity.placeQuery,
+    input.activity.place.name,
+    input.activity.place.address,
+  );
+  let place = needsRepair
+    ? null
+    : await findGeneratedPlaceFromQueries({
+        queries: buildGeneratedPlaceQueries(input.activity, input.destination),
+        expectedName: input.activity.place.name,
+        languageCode: input.locale,
+        context: { ...input.context, source: input.source },
+        destinationScope: input.destinationScope,
+        seenPlaceIds: input.seenPlaceIds,
+      });
+  let repaired = needsRepair;
+
+  if (!place) {
+    place = await findGeneratedPlaceFromQueries({
+      queries: buildGeneratedRepairQueries(input.activity, input.destination),
+      expectedName: null,
+      languageCode: input.locale,
+      context: { ...input.context, source: `${input.source}.repair` },
+      destinationScope: input.destinationScope,
+      seenPlaceIds: input.seenPlaceIds,
+    });
+    repaired = Boolean(place);
+  }
+
+  if (!place) {
+    return null;
+  }
+
+  const providerPayload = place.providerPayload as GooglePlace | null;
+  const googleCategory = formatGooglePlaceType(getGooglePlacePrimaryType(providerPayload));
+
+  return {
+    activity: repaired ? repairedGeneratedActivity(input.activity, place, googleCategory) : ({ ...input.activity, category: googleCategory ?? input.activity.category } as TActivity),
+    place,
+    repaired,
   };
 }
 
@@ -1069,7 +1139,7 @@ export async function enrichItineraryPlaces(
   itinerary: NormalizedGeneratedItinerary,
   destinationAnchor: { latitude: number | null; longitude: number | null; viewport?: GooglePlaceViewport | null },
 ): Promise<PersistedItinerary> {
-  const destinationScope = createDestinationScope({
+  const destinationScope = createGooglePlaceDestinationScope({
     latitude: destinationAnchor.latitude,
     longitude: destinationAnchor.longitude,
     viewport: destinationAnchor.viewport,
@@ -1082,40 +1152,21 @@ export async function enrichItineraryPlaces(
       const activities = [];
 
       for (const [activityIndex, activity] of day.activities.entries()) {
-        const needsRepair = hasGeneratedLogisticsContent(activity.title, activity.description, activity.category, activity.placeQuery, activity.place.name, activity.place.address);
-        let place = needsRepair
-          ? null
-          : await findGeneratedPlaceFromQueries({
-              queries: buildGeneratedPlaceQueries(activity, itinerary.destination),
-              expectedName: activity.place.name,
-              languageCode: itinerary.locale,
-              context: { source: "places.generatedActivityResolution" },
-              destinationScope,
-              seenPlaceIds,
-            });
-        let repaired = needsRepair;
+        const resolved = await resolveGeneratedActivityPlace({
+          activity,
+          destination: itinerary.destination,
+          locale: itinerary.locale,
+          destinationScope,
+          seenPlaceIds,
+          source: "places.generatedActivityResolution",
+        });
 
-        if (!place) {
-          place = await findGeneratedPlaceFromQueries({
-            queries: buildGeneratedRepairQueries(activity, itinerary.destination),
-            expectedName: null,
-            languageCode: itinerary.locale,
-            context: { source: "places.generatedActivityRepair" },
-            destinationScope,
-            seenPlaceIds,
-          });
-          repaired = Boolean(place);
-        }
-
-        if (!place) {
+        if (!resolved) {
           throw new Error(`Generated stop ${activityIndex + 1} on day ${day.dayNumber} could not be resolved to a Google Place with coordinates.`);
         }
 
+        const { activity: resolvedActivity, place } = resolved;
         seenPlaceIds.add(place.placeId);
-
-        const providerPayload = place.providerPayload as GooglePlace | null;
-        const googleCategory = formatGooglePlaceType(getGooglePlacePrimaryType(providerPayload));
-        const resolvedActivity = repaired ? repairedGeneratedActivity(activity, place, googleCategory) : { ...activity, category: googleCategory ?? activity.category };
 
         activities.push({
           ...resolvedActivity,
