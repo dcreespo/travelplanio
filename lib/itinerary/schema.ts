@@ -4,34 +4,101 @@ export const activityTypeSchema = z.enum(["activity", "meal"]);
 
 export const timeSlotSchema = z.enum(["morning", "lunch", "afternoon", "dinner"]);
 
-export const placeSchema = z.object({
-  name: z.string().min(1),
-  address: z.string().min(1).optional(),
-  latitude: z.number().min(-90).max(90).optional(),
-  longitude: z.number().min(-180).max(180).optional(),
-  googlePlaceId: z.string().min(1).optional(),
+function generatedText(maxLength: number) {
+  return z.string().trim().min(1).transform((value) => value.slice(0, maxLength));
+}
+
+function nullableGeneratedText(maxLength: number) {
+  return z.string().trim().min(1).transform((value) => value.slice(0, maxLength)).nullable();
+}
+
+export const generatedPlaceSchema = z.object({
+  name: generatedText(160),
+  address: nullableGeneratedText(240),
+});
+
+export const generatedPlaceModelSchema = z.object({
+  name: z.string().trim().min(1).max(240),
+  address: z.string().trim().min(1).max(360).nullable(),
+});
+
+export const resolvedPlaceSchema = z.object({
+  name: z.string().trim().min(1).max(160),
+  address: z.string().trim().min(1).max(240).nullable(),
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  googlePlaceId: z.string().trim().min(1),
+  providerPayload: z.unknown().optional(),
+});
+
+export const bannedGeneratedStopPatterns = [
+  /\bairport\b/i,
+  /\barrival\b/i,
+  /\barrive\b/i,
+  /\bdeparture\b/i,
+  /\bdepart\b/i,
+  /\bcheck[-\s]?in\b/i,
+  /\bcheck[-\s]?out\b/i,
+  /\bluggage\b/i,
+  /\bbaggage\b/i,
+  /\bhotel\b/i,
+  /\blodging\b/i,
+  /\btransfer\b/i,
+  /\bcommute\b/i,
+  /\btaxi\b/i,
+  /\brideshare\b/i,
+  /\bget settled\b/i,
+] as const;
+
+export function hasGeneratedLogisticsContent(...values: Array<string | null | undefined>) {
+  const content = values.filter(Boolean).join(" ");
+  return bannedGeneratedStopPatterns.some((pattern) => pattern.test(content));
+}
+
+export const generatedActivityModelSchema = z.object({
+  type: activityTypeSchema,
+  timeSlot: timeSlotSchema,
+  title: z.string().trim().min(1).max(240),
+  description: z.string().trim().min(1).max(1200),
+  category: z.string().trim().min(1).max(120).nullable(),
+  estimatedDurationMinutes: z.number().int().positive().max(720),
+  placeQuery: z.string().trim().min(1).max(320),
+  place: generatedPlaceModelSchema,
+});
+
+export const generatedDayModelSchema = z.object({
+  dayNumber: z.number().int().positive().nullable(),
+  date: z.string().date().nullable(),
+  title: z.string().trim().min(1).max(240),
+  summary: z.string().trim().min(1).max(1400),
+  activities: z.array(generatedActivityModelSchema).length(6),
+});
+
+export const generatedItineraryModelSchema = z.object({
+  title: z.string().trim().min(1).max(240),
+  days: z.array(generatedDayModelSchema).min(1),
 });
 
 export const generatedActivitySchema = z.object({
-  clientId: z.string().min(1),
   type: activityTypeSchema,
   timeSlot: timeSlotSchema,
-  title: z.string().min(1),
-  description: z.string().min(1),
-  category: z.string().min(1),
-  estimatedDurationMinutes: z.number().int().positive().optional(),
-  place: placeSchema,
-  sortOrder: z.number().int().nonnegative(),
+  title: generatedText(180),
+  description: generatedText(700),
+  category: nullableGeneratedText(80),
+  estimatedDurationMinutes: z.number().int().positive().max(720),
+  placeQuery: generatedText(240),
+  place: generatedPlaceSchema,
 });
 
 export const generatedDaySchema = z.object({
-  dayNumber: z.number().int().positive(),
-  date: z.string().date().optional(),
-  title: z.string().min(1),
-  summary: z.string().min(1),
+  dayNumber: z.number().int().positive().nullable(),
+  date: z.string().date().nullable(),
+  title: generatedText(180),
+  summary: generatedText(900),
   activities: z.array(generatedActivitySchema).length(6),
 }).superRefine((day, context) => {
   const expectedSlots = ["morning", "morning", "lunch", "afternoon", "afternoon", "dinner"];
+  const expectedTypes = ["activity", "activity", "meal", "activity", "activity", "meal"];
 
   expectedSlots.forEach((slot, index) => {
     if (day.activities[index]?.timeSlot !== slot) {
@@ -41,29 +108,65 @@ export const generatedDaySchema = z.object({
         path: ["activities", index, "timeSlot"],
       });
     }
+
+    if (day.activities[index]?.type !== expectedTypes[index]) {
+      context.addIssue({
+        code: "custom",
+        message: `Activity ${index + 1} must use the ${expectedTypes[index]} type.`,
+        path: ["activities", index, "type"],
+      });
+    }
   });
+
 });
 
 export const generatedItinerarySchema = z.object({
-  title: z.string().min(1),
+  title: generatedText(160),
+  days: z.array(generatedDaySchema).min(1),
+});
+
+export const normalizedGeneratedActivitySchema = generatedActivitySchema.extend({
+  sortOrder: z.number().int().nonnegative(),
+});
+
+export const normalizedGeneratedDaySchema = generatedDaySchema.safeExtend({
+  dayNumber: z.number().int().positive(),
+  activities: z.array(normalizedGeneratedActivitySchema).length(6),
+});
+
+export const normalizedGeneratedItinerarySchema = generatedItinerarySchema.safeExtend({
   destination: z.string().min(1),
   startDate: z.string().date().optional(),
   endDate: z.string().date().optional(),
   locale: z.literal("en"),
-  days: z.array(generatedDaySchema).min(1),
+  days: z.array(normalizedGeneratedDaySchema).min(1),
 });
 
-export const persistedActivitySchema = generatedActivitySchema.extend({
-  place: placeSchema.extend({
-    providerPayload: z.record(z.string(), z.unknown()).optional(),
-  }),
+export const persistedActivitySchema = z.object({
+  type: activityTypeSchema,
+  timeSlot: timeSlotSchema,
+  title: z.string().trim().min(1).max(180),
+  description: z.string().trim().min(1).max(700),
+  category: z.string().trim().min(1).max(80).nullable(),
+  estimatedDurationMinutes: z.number().int().min(20).max(180),
+  place: resolvedPlaceSchema,
+  sortOrder: z.number().int().nonnegative(),
 });
 
-export const persistedDaySchema = generatedDaySchema.safeExtend({
+export const persistedDaySchema = z.object({
+  dayNumber: z.number().int().positive(),
+  date: z.string().date().nullable(),
+  title: z.string().trim().min(1).max(180),
+  summary: z.string().trim().min(1).max(900),
   activities: z.array(persistedActivitySchema).length(6),
 });
 
-export const persistedItinerarySchema = generatedItinerarySchema.extend({
+export const persistedItinerarySchema = z.object({
+  title: z.string().trim().min(1).max(160),
+  destination: z.string().min(1),
+  startDate: z.string().date().optional(),
+  endDate: z.string().date().optional(),
+  locale: z.literal("en"),
   days: z.array(persistedDaySchema).min(1),
 });
 
@@ -95,5 +198,7 @@ export type TimeSlot = z.infer<typeof timeSlotSchema>;
 export type GeneratedItinerary = z.infer<typeof generatedItinerarySchema>;
 export type GeneratedActivity = z.infer<typeof generatedActivitySchema>;
 export type GeneratedDay = z.infer<typeof generatedDaySchema>;
+export type NormalizedGeneratedItinerary = z.infer<typeof normalizedGeneratedItinerarySchema>;
+export type NormalizedGeneratedActivity = z.infer<typeof normalizedGeneratedActivitySchema>;
 export type PersistedItinerary = z.infer<typeof persistedItinerarySchema>;
 export type ItineraryGenerationInput = z.infer<typeof itineraryGenerationInputSchema>;

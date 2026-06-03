@@ -12,9 +12,15 @@ import { recordUsageEvent } from "@/lib/billing/usage";
 import { getRequiredEnv } from "@/lib/env";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 import { addDays, getRequestedItineraryDayCount } from "@/lib/itinerary/dates";
-import { generatedItinerarySchema, itineraryGenerationInputSchema, type ItineraryGenerationInput, type PersistedItinerary } from "@/lib/itinerary/schema";
-import { recomputeTransferEstimatesForDay } from "@/lib/itinerary/transfers";
-import { enrichItineraryPlaces, findGooglePlace, getGooglePlaceDestination, isInvalidGooglePlaceIdError, type GooglePlaceDestination } from "@/lib/places/google";
+import {
+  generatedItinerarySchema,
+  generatedItineraryModelSchema,
+  itineraryGenerationInputSchema,
+  type GeneratedItinerary,
+  type ItineraryGenerationInput,
+  type NormalizedGeneratedItinerary,
+} from "@/lib/itinerary/schema";
+import { enrichItineraryPlaces, findGooglePlace, getGooglePlaceDestination, isGooglePlaceCityDestination, isInvalidGooglePlaceIdError, type GooglePlaceDestination } from "@/lib/places/google";
 import { upsertGooglePlacePhotoForActivity } from "@/lib/places/photo-metadata";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
@@ -30,6 +36,9 @@ type CreationContext = {
   proActive: boolean;
 };
 
+const generationRetryMessage = "We couldn't generate a fully mapped itinerary for that destination. Please try again.";
+const cityDestinationMessage = "Select a city destination from the suggestions before generating an itinerary.";
+
 class CreationLimitError extends Error {
   constructor(
     message: string,
@@ -41,21 +50,32 @@ class CreationLimitError extends Error {
   }
 }
 
+class UserSafeGenerationError extends Error {}
+
 function cleanOptionalDate(value: string | undefined) {
   return value ? value : undefined;
 }
 
-function normalizeItinerary(itinerary: PersistedItinerary, dayCount: number, startDate?: string, endDate?: string): PersistedItinerary {
+function clampGeneratedDuration(activity: GeneratedItinerary["days"][number]["activities"][number]) {
+  const minimum = activity.type === "meal" ? 45 : 20;
+  const maximum = 180;
+  return Math.min(Math.max(activity.estimatedDurationMinutes, minimum), maximum);
+}
+
+function normalizeItinerary(itinerary: GeneratedItinerary, destination: string, dayCount: number, startDate?: string, endDate?: string): NormalizedGeneratedItinerary {
   return {
     ...itinerary,
+    destination,
     startDate,
     endDate,
+    locale: "en",
     days: itinerary.days.slice(0, dayCount).map((day, dayIndex) => ({
       ...day,
       dayNumber: dayIndex + 1,
-      date: startDate ? addDays(startDate, dayIndex) : undefined,
+      date: startDate ? addDays(startDate, dayIndex) : null,
       activities: day.activities.map((activity, activityIndex) => ({
         ...activity,
+        estimatedDurationMinutes: clampGeneratedDuration(activity),
         sortOrder: activityIndex,
       })),
     })),
@@ -140,6 +160,37 @@ async function createGenerationRecord(userId: string, destination: string, start
   return data.id as string;
 }
 
+function safeDiagnostic(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.slice(0, 500);
+}
+
+function logGenerationFailure(error: unknown, context: { userId: string; destination: string; generationId?: string; itineraryId?: string }) {
+  console.warn("itinerary_generation_failed", {
+    userId: context.userId,
+    generationId: context.generationId ?? null,
+    itineraryId: context.itineraryId ?? null,
+    destinationLength: context.destination.length,
+    errorName: error instanceof Error ? error.name : typeof error,
+    errorMessage: safeDiagnostic(error),
+  });
+}
+
+async function cleanupFailedItinerary(
+  supabase: Awaited<ReturnType<typeof createSupabaseServerClient>>,
+  input: { itineraryId: string; userId: string },
+) {
+  const { error } = await supabase.from("itineraries").delete().eq("id", input.itineraryId).eq("owner_id", input.userId);
+
+  if (error) {
+    console.warn("Failed to clean up partial generated itinerary.", {
+      itineraryId: input.itineraryId,
+      userId: input.userId,
+      error: error.message,
+    });
+  }
+}
+
 async function resolveDestinationForCreation(userId: string, input: ItineraryGenerationInput, source: string): Promise<GooglePlaceDestination | null> {
   try {
     const destination = await getGooglePlaceDestination(input.destinationPlaceId, "en", input.destinationSessionToken || undefined, {
@@ -148,7 +199,7 @@ async function resolveDestinationForCreation(userId: string, input: ItineraryGen
     });
 
     if (destination) {
-      return destination;
+      return isGooglePlaceCityDestination({ types: destination.types }) ? destination : null;
     }
   } catch (error) {
     if (!isInvalidGooglePlaceIdError(error)) {
@@ -171,12 +222,18 @@ async function resolveDestinationForCreation(userId: string, input: ItineraryGen
     return null;
   }
 
-  return {
+  const destination = {
     placeId: refreshed.id,
     label: refreshed.displayName.text,
     secondaryText: refreshed.formattedAddress ?? null,
     description: [refreshed.displayName.text, refreshed.formattedAddress].filter(Boolean).join(", "),
+    latitude: refreshed.location?.latitude ?? null,
+    longitude: refreshed.location?.longitude ?? null,
+    viewport: refreshed.viewport ?? null,
+    types: refreshed.types ?? [],
   };
+
+  return isGooglePlaceCityDestination({ types: destination.types }) ? destination : null;
 }
 
 export async function createItineraryForUser(userId: string, input: ItineraryGenerationInput) {
@@ -184,7 +241,7 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
   const validatedDestination = await resolveDestinationForCreation(userId, input, "create.destinationValidation");
 
   if (!validatedDestination) {
-    throw new Error("Select a destination from the suggestions before generating an itinerary.");
+    throw new UserSafeGenerationError(cityDestinationMessage);
   }
 
   const destination = validatedDestination.description;
@@ -192,8 +249,9 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
   const endDate = cleanOptionalDate(input.endDate);
   const context = await getCreationContext(userId, supabase);
   const dayCount = getRequestedItineraryDayCount(startDate, endDate);
-  const model = process.env.AI_GATEWAY_MODEL ?? "google/gemini-3.1-flash-lite";
+  const model = process.env.AI_GATEWAY_MODEL ?? "google/gemini-2.5-flash-lite";
   let generationId: string | undefined;
+  let itineraryId: string | undefined;
 
   try {
     await assertCreationLimits({ userId, dayCount, context, supabase, needsAiGeneration: true });
@@ -202,18 +260,24 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
 
     const result = await generateObject({
       model: gateway(model),
-      schema: generatedItinerarySchema,
+      schema: generatedItineraryModelSchema,
       prompt: buildItineraryPrompt({ ...input, destination, startDate, endDate, dayCount }),
     });
 
-    if (result.object.days.length !== dayCount) {
-      throw new Error(`Expected ${dayCount} itinerary day(s), received ${result.object.days.length}.`);
+    const generated = generatedItinerarySchema.parse(result.object);
+
+    if (generated.days.length !== dayCount) {
+      throw new Error(`Expected ${dayCount} itinerary day(s), received ${generated.days.length}.`);
     }
 
-    const normalized = normalizeItinerary(result.object, dayCount, startDate, endDate);
-    const enriched = await enrichItineraryPlaces(normalized);
+    const normalized = normalizeItinerary(generated, destination, dayCount, startDate, endDate);
+    const enriched = await enrichItineraryPlaces(normalized, {
+      latitude: validatedDestination.latitude,
+      longitude: validatedDestination.longitude,
+      viewport: validatedDestination.viewport,
+    });
 
-    const itineraryId = randomUUID();
+    itineraryId = randomUUID();
     const { error: itineraryError } = await supabase
       .from("itineraries")
       .insert({
@@ -232,16 +296,17 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
       throw new Error(itineraryError.message);
     }
 
-    for (const day of enriched.days) {
+    for (const [dayIndex, day] of enriched.days.entries()) {
+      const dayNumber = day.dayNumber ?? dayIndex + 1;
       const { data: createdDay, error: dayError } = await supabase
         .from("itinerary_days")
         .insert({
           itinerary_id: itineraryId,
-          day_number: day.dayNumber,
+          day_number: dayNumber,
           date: day.date ?? null,
           title: day.title,
           summary: day.summary,
-          sort_order: day.dayNumber - 1,
+          sort_order: dayNumber - 1,
         })
         .select("id")
         .single();
@@ -259,7 +324,7 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
           time_slot: activity.timeSlot,
           title: activity.title,
           description: activity.description,
-          category: activity.category,
+          category: activity.category ?? null,
           place_name: activity.place.name,
           address: activity.place.address ?? null,
           latitude: activity.place.latitude ?? null,
@@ -284,7 +349,6 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
         });
       }
 
-      await recomputeTransferEstimatesForDay(supabase, itineraryId, dayId);
     }
 
     await supabase.from("ai_generations").update({ status: "succeeded", itinerary_id: itineraryId }).eq("id", generationId);
@@ -298,12 +362,16 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
 
     return itineraryId;
   } catch (error) {
-    const message = error instanceof Error ? error.message : "The itinerary could not be generated.";
     if (error instanceof CreationLimitError) {
       throw error;
     }
+    if (itineraryId) {
+      await cleanupFailedItinerary(supabase, { itineraryId, userId });
+    }
+    logGenerationFailure(error, { userId, destination, generationId, itineraryId });
+    const message = error instanceof UserSafeGenerationError ? error.message : generationRetryMessage;
     if (generationId) {
-      await supabase.from("ai_generations").update({ status: "failed", validation_error: message }).eq("id", generationId);
+      await supabase.from("ai_generations").update({ status: "failed", validation_error: safeDiagnostic(error) }).eq("id", generationId);
     }
     throw new Error(message);
   }
@@ -314,7 +382,7 @@ export async function createBlankItineraryForUser(userId: string, input: Itinera
   const validatedDestination = await resolveDestinationForCreation(userId, input, "create.blankDestinationValidation");
 
   if (!validatedDestination) {
-    throw new Error("Select a destination from the suggestions before creating an itinerary.");
+    throw new Error("Select a city destination from the suggestions before creating an itinerary.");
   }
 
   const destination = validatedDestination.description;
@@ -325,38 +393,44 @@ export async function createBlankItineraryForUser(userId: string, input: Itinera
   await assertBlankCreationLimits({ userId, supabase });
 
   const itineraryId = randomUUID();
-  const { error: itineraryError } = await supabase
-    .from("itineraries")
-    .insert({
-      id: itineraryId,
-      owner_id: userId,
-      title: buildBlankTripTitle(destination),
-      destination,
-      start_date: startDate ?? null,
-      end_date: endDate ?? null,
-      locale: "en",
-      ai_model: null,
-      prompt_version: null,
-    });
 
-  if (itineraryError) {
-    throw new Error(itineraryError.message);
-  }
+  try {
+    const { error: itineraryError } = await supabase
+      .from("itineraries")
+      .insert({
+        id: itineraryId,
+        owner_id: userId,
+        title: buildBlankTripTitle(destination),
+        destination,
+        start_date: startDate ?? null,
+        end_date: endDate ?? null,
+        locale: "en",
+        ai_model: null,
+        prompt_version: null,
+      });
 
-  for (let index = 0; index < dayCount; index += 1) {
-    const dayNumber = index + 1;
-    const { error: dayError } = await supabase.from("itinerary_days").insert({
-      itinerary_id: itineraryId,
-      day_number: dayNumber,
-      date: startDate ? addDays(startDate, index) : null,
-      title: `Day ${dayNumber}`,
-      summary: null,
-      sort_order: index,
-    });
-
-    if (dayError) {
-      throw new Error(dayError.message);
+    if (itineraryError) {
+      throw new Error(itineraryError.message);
     }
+
+    for (let index = 0; index < dayCount; index += 1) {
+      const dayNumber = index + 1;
+      const { error: dayError } = await supabase.from("itinerary_days").insert({
+        itinerary_id: itineraryId,
+        day_number: dayNumber,
+        date: startDate ? addDays(startDate, index) : null,
+        title: `Day ${dayNumber}`,
+        summary: null,
+        sort_order: index,
+      });
+
+      if (dayError) {
+        throw new Error(dayError.message);
+      }
+    }
+  } catch (error) {
+    await cleanupFailedItinerary(supabase, { itineraryId, userId });
+    throw error;
   }
 
   return itineraryId;

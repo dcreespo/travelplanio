@@ -58,8 +58,8 @@ export const googleFieldMasks = {
     "suggestions.placePrediction.structuredFormat.mainText.text",
     "suggestions.placePrediction.structuredFormat.secondaryText.text",
   ].join(","),
-  textSearchBasic: "places.id,places.displayName,places.formattedAddress,places.location",
-  destinationDetailsMinimal: "id,displayName,formattedAddress",
+  textSearchBasic: "places.id,places.displayName,places.formattedAddress,places.location,places.types",
+  destinationDetailsMinimal: "id,displayName,formattedAddress,location,viewport,types",
   placeDetailsMinimal: "id,displayName,formattedAddress,location,types",
   placeDetailsRich: [
     "id",

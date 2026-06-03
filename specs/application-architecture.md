@@ -117,7 +117,9 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Server calls Vercel AI SDK through Vercel AI Gateway using the configured Gemini model.
 - AI is instructed to return only JSON matching the itinerary schema.
 - Server validates the response with Zod.
-- Server enriches or verifies place data through Google Places when needed.
+- Server normalizes AI output into generated itinerary data, assigns verified destination/date/locale metadata, derives ordering, and resolves every initial generated stop through Google Places before persistence.
+- Server rejects or repairs generated logistics/admin stops and rejects low-confidence, unresolved, duplicate, wrong-city, wrong-destination-scope, missing-coordinate, or invalid generated place matches such as airports, lodging, intersections, routes, street addresses, and generic geocode-like results instead of saving them as successful generated activities.
+- Server prefers Google provider-derived place categories when available and uses AI categories only as fallback/editorial labels.
 - Server stores itinerary, days, activities, and generation metadata in Supabase.
 - Client renders the saved itinerary from database data, not raw AI output.
 - Image fields in the v0 UI render Google Places Photos when activity photo metadata is available, with local default travel imagery as fallback.
@@ -125,7 +127,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Owner and editor collaborator actions update itinerary title, day metadata, activity ordering, day counts, and activity counts through server actions with role-aware access checks. Owner-only actions keep ownership checks.
 - Collaboration invite actions only target existing Travelplanio users, prevent self-invites and duplicate collaborator rows, and do not send email or create pending invites.
 - AI actions on collaborative trips pass through a server-side entitlement boundary based on owner/trip entitlement when billing exists; before billing exists, this boundary is explicit and non-mutating.
-- Owner AI edit actions generate structured previews for trip regeneration, trip title suggestions, selected-day title and description suggestions, day edits, and activity edits. Day title and description suggestions update only `itinerary_days.title` and `itinerary_days.summary` and do not call Google Places. Destructive previews are applied only after explicit confirmation and use the same ownership, Google Places, photo metadata, transfer recalculation, and revalidation patterns as manual edits.
+- Owner AI edit actions generate structured previews for trip regeneration, trip title suggestions, selected-day title and description suggestions, day edits, and activity edits. Place-changing previews resolve candidates server-side through the shared Google Places destination-scope resolver before storing the preview, while title, day title/description, and non-place activity detail suggestions do not call Google Places. Day title and description suggestions update only `itinerary_days.title` and `itinerary_days.summary`. Destructive previews are applied only after explicit confirmation and use the same ownership, Google Places, photo metadata, transfer recalculation, and revalidation patterns as manual edits.
 - Owner POI add-to-trip actions validate the selected Google Place server-side, enforce ownership and day activity limits, append the place as a normal activity, and persist Google Places photo metadata when available.
 - Billing checkout actions lazily create Stripe Customers, create Stripe-hosted Checkout Sessions, and redirect users to Stripe.
 - Billing portal actions create Stripe Customer Portal sessions and redirect users to Stripe.
@@ -137,7 +139,8 @@ Travelplanio is a production-oriented Next.js App Router application with server
 
 ## Map and Place Search Strategy
 
-- MVP generation can use AI-provided place candidates, then enrich matches with Places API New text search and details.
+- MVP generation can use AI-provided place candidates and place queries, then enrich matches with Places API New text search and details.
+- Place enrichment uses confidence checks such as provider type, display-name fit, selected-destination viewport or tight fallback radius, and coordinate availability before treating generated stops as mapped. MVP generation stays close to the selected city and does not expand to nearby metro areas unless a future nearby-area option is explicitly added.
 - Persist Google Place IDs, display names, addresses, coordinates, and minimal provider metadata.
 - Persist Google Places photo resource names and attribution metadata separately from temporary render URLs.
 - Render persisted coordinates in Google Maps JavaScript API with the fixed dark base style.
@@ -147,7 +150,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Consecutive activity travel times are derived from coordinate-based approximate calculations in the itinerary UI. Server recompute hooks clear stale persisted transfer estimate rows after activity add, delete, and reorder operations so the UI uses the current ordered coordinates.
 - The Google Maps instance should not depend on application theme changes because the first version has no user-facing theme switching.
 - Google Maps initialization waits until the map container has non-zero dimensions and retries route fitting when the map becomes visible.
-- If a generated place cannot be confidently matched, save the textual place data and allow later user correction.
+- If an initial generated place cannot be confidently matched to a Google Place with coordinates, reject the generation or repair/retry internally; do not persist it as a successful generated activity.
 - Phase 2 manual search should reuse the same Google Places server-side integration after an itinerary exists.
 
 ## Related Specs
