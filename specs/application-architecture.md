@@ -118,7 +118,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - AI is instructed to return only JSON matching the itinerary schema.
 - Server validates the response with Zod.
 - Server normalizes AI output into generated itinerary data, assigns verified destination/date/locale metadata, derives ordering, and resolves every initial generated stop through Google Places before persistence.
-- Server rejects generated logistics/admin stops and rejects low-confidence, unresolved, duplicate, wrong-city, missing-coordinate, or invalid generated place matches such as airports, lodging, intersections, routes, street addresses, and generic geocode-like results instead of saving them as successful generated activities.
+- Server rejects or repairs generated logistics/admin stops and rejects low-confidence, unresolved, duplicate, wrong-city, wrong-destination-scope, missing-coordinate, or invalid generated place matches such as airports, lodging, intersections, routes, street addresses, and generic geocode-like results instead of saving them as successful generated activities.
 - Server prefers Google provider-derived place categories when available and uses AI categories only as fallback/editorial labels.
 - Server stores itinerary, days, activities, and generation metadata in Supabase.
 - Client renders the saved itinerary from database data, not raw AI output.
@@ -140,7 +140,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 ## Map and Place Search Strategy
 
 - MVP generation can use AI-provided place candidates and place queries, then enrich matches with Places API New text search and details.
-- Place enrichment uses confidence checks such as provider type, display-name fit, destination fit, and coordinate availability before treating generated stops as mapped.
+- Place enrichment uses confidence checks such as provider type, display-name fit, selected-destination viewport or tight fallback radius, and coordinate availability before treating generated stops as mapped. MVP generation stays close to the selected city and does not expand to nearby metro areas unless a future nearby-area option is explicitly added.
 - Persist Google Place IDs, display names, addresses, coordinates, and minimal provider metadata.
 - Persist Google Places photo resource names and attribution metadata separately from temporary render URLs.
 - Render persisted coordinates in Google Maps JavaScript API with the fixed dark base style.

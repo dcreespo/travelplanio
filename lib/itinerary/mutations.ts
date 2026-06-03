@@ -71,6 +71,7 @@ async function requireGooglePlaceDetails(formData: FormData, destination: string
         types: refreshed.types ?? [],
         latitude: refreshed.location?.latitude ?? null,
         longitude: refreshed.location?.longitude ?? null,
+        viewport: refreshed.viewport ?? null,
         providerPayload: refreshed,
       };
     }
@@ -353,6 +354,7 @@ export async function addPoiToTripAction(formData: FormData) {
     types: poi.types,
     latitude: poi.latitude,
     longitude: poi.longitude,
+    viewport: null,
     providerPayload: poi,
   };
   await assertPlaceNearDestination(place, itinerary.destination);

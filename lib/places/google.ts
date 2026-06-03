@@ -22,6 +22,7 @@ export type GooglePlace = {
   displayName?: GooglePlaceText;
   formattedAddress?: string;
   location?: { latitude?: number; longitude?: number };
+  viewport?: GooglePlaceViewport;
   types?: string[];
   rating?: number;
   userRatingCount?: number;
@@ -43,6 +44,16 @@ type GooglePlacePhoto = {
   widthPx?: number;
   heightPx?: number;
   authorAttributions?: GooglePlacePhotoAuthorAttribution[];
+};
+
+export type GooglePlaceViewport = {
+  low?: { latitude?: number; longitude?: number };
+  high?: { latitude?: number; longitude?: number };
+};
+
+type ResolvedGooglePlaceViewport = {
+  low: { latitude: number; longitude: number };
+  high: { latitude: number; longitude: number };
 };
 
 type GoogleAutocompleteSuggestion = {
@@ -80,6 +91,7 @@ export type GooglePlaceDestination = {
   description: string;
   latitude: number | null;
   longitude: number | null;
+  viewport: GooglePlaceViewport | null;
   types: string[];
 };
 
@@ -213,6 +225,114 @@ function distanceKm(from: { latitude: number; longitude: number }, to: { latitud
   return 2 * earthRadiusKm * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
 }
 
+function destinationFallbackRadiusKm(dayCount: number) {
+  if (dayCount <= 1) {
+    return 18;
+  }
+
+  if (dayCount <= 3) {
+    return 30;
+  }
+
+  return 35;
+}
+
+function destinationViewportBufferKm(dayCount: number) {
+  if (dayCount <= 1) {
+    return 4;
+  }
+
+  if (dayCount <= 3) {
+    return 6;
+  }
+
+  return 8;
+}
+
+function isValidViewport(viewport: GooglePlaceViewport | null | undefined): viewport is ResolvedGooglePlaceViewport {
+  return (
+    typeof viewport?.low?.latitude === "number" &&
+    typeof viewport.low.longitude === "number" &&
+    typeof viewport.high?.latitude === "number" &&
+    typeof viewport.high.longitude === "number"
+  );
+}
+
+function isWithinBufferedViewport(
+  point: { latitude: number; longitude: number },
+  viewport: ResolvedGooglePlaceViewport,
+  bufferKm: number,
+) {
+  const lowLatitude = Math.min(viewport.low.latitude, viewport.high.latitude);
+  const highLatitude = Math.max(viewport.low.latitude, viewport.high.latitude);
+  const lowLongitude = Math.min(viewport.low.longitude, viewport.high.longitude);
+  const highLongitude = Math.max(viewport.low.longitude, viewport.high.longitude);
+  const centerLatitude = (lowLatitude + highLatitude) / 2;
+  const latitudeBuffer = bufferKm / 111;
+  const longitudeBuffer = bufferKm / Math.max(Math.cos((centerLatitude * Math.PI) / 180) * 111, 1);
+
+  return (
+    point.latitude >= lowLatitude - latitudeBuffer &&
+    point.latitude <= highLatitude + latitudeBuffer &&
+    point.longitude >= lowLongitude - longitudeBuffer &&
+    point.longitude <= highLongitude + longitudeBuffer
+  );
+}
+
+type DestinationScope = {
+  center: { latitude: number; longitude: number };
+  viewport: GooglePlaceViewport | null;
+  fallbackRadiusKm: number;
+  viewportBufferKm: number;
+};
+
+function createDestinationScope(input: {
+  latitude: number | null;
+  longitude: number | null;
+  viewport?: GooglePlaceViewport | null;
+  dayCount: number;
+}): DestinationScope {
+  if (typeof input.latitude !== "number" || typeof input.longitude !== "number") {
+    throw new Error("Selected itinerary destination did not include Google Place coordinates.");
+  }
+
+  return {
+    center: {
+      latitude: input.latitude,
+      longitude: input.longitude,
+    },
+    viewport: input.viewport ?? null,
+    fallbackRadiusKm: destinationFallbackRadiusKm(input.dayCount),
+    viewportBufferKm: destinationViewportBufferKm(input.dayCount),
+  };
+}
+
+function buildDestinationLocationBias(scope: DestinationScope) {
+  return {
+    circle: {
+      center: scope.center,
+      radius: Math.min(Math.max(Math.round(scope.fallbackRadiusKm * 1000), 1000), 50_000),
+    },
+  };
+}
+
+function isPlaceInDestinationScope(place: GooglePlaceDetails, scope: DestinationScope) {
+  if (typeof place.latitude !== "number" || typeof place.longitude !== "number") {
+    return false;
+  }
+
+  const point = { latitude: place.latitude, longitude: place.longitude };
+  if (distanceKm(point, scope.center) > scope.fallbackRadiusKm) {
+    return false;
+  }
+
+  if (isValidViewport(scope.viewport)) {
+    return isWithinBufferedViewport(point, scope.viewport, scope.viewportBufferKm);
+  }
+
+  return true;
+}
+
 function scoreGeneratedPlaceCandidate(place: GooglePlace, expectedName: string | null | undefined) {
   const latitude = place.location?.latitude;
   const longitude = place.location?.longitude;
@@ -247,6 +367,7 @@ function normalizeGooglePlaceDetails(place: GooglePlace): GooglePlaceDetails | n
     types: place.types ?? [],
     latitude: place.location?.latitude ?? null,
     longitude: place.location?.longitude ?? null,
+    viewport: place.viewport ?? null,
     providerPayload: place,
   };
 }
@@ -484,7 +605,13 @@ export async function findGooglePlace(query: string, languageCode = "en", contex
   }
 }
 
-export async function findGooglePlaces(query: string, languageCode = "en", context?: GooglePlacesContext, maxResultCount = 5): Promise<GooglePlace[]> {
+export async function findGooglePlaces(
+  query: string,
+  languageCode = "en",
+  context?: GooglePlacesContext,
+  maxResultCount = 5,
+  options?: { locationBias?: unknown },
+): Promise<GooglePlace[]> {
   const trimmedQuery = query.trim();
 
   if (!trimmedQuery) {
@@ -497,6 +624,7 @@ export async function findGooglePlaces(query: string, languageCode = "en", conte
       languageCode,
       fieldMask: googleFieldMasks.textSearchBasic,
       maxResultCount,
+      locationBias: options?.locationBias,
       source: context?.source ?? "places.placeResolutionCandidates",
       sku: googleSku.textSearchPro,
       context,
@@ -680,6 +808,7 @@ export async function getGooglePlaceDestination(placeId: string, languageCode = 
     description: [place.displayName.text, place.formattedAddress].filter(Boolean).join(", "),
     latitude: place.location?.latitude ?? null,
     longitude: place.location?.longitude ?? null,
+    viewport: place.viewport ?? null,
     types: place.types ?? [],
   };
 }
@@ -708,6 +837,7 @@ export async function getGooglePlaceDetails(placeId: string, languageCode = "en"
     types: place.types ?? [],
     latitude: place.location?.latitude ?? null,
     longitude: place.location?.longitude ?? null,
+    viewport: place.viewport ?? null,
     providerPayload: place,
   };
 }
@@ -869,26 +999,21 @@ function buildGeneratedRepairQueries(activity: NormalizedGeneratedActivity, dest
   if (activity.type === "meal") {
     const meal = activity.timeSlot === "dinner" ? "dinner" : "lunch";
     return compactUniqueStrings([
-      `best ${meal} restaurants in ${destination}`,
-      `popular restaurants in ${destination}`,
-      `local food halls markets restaurants in ${destination}`,
+      `${meal} restaurants in ${destination}`,
+      `restaurants in ${destination}`,
+      `cafes in ${destination}`,
+      `food markets in ${destination}`,
     ]);
   }
 
   return compactUniqueStrings([
     [activity.category, destination].filter(Boolean).join(", "),
-    `top tourist attractions in ${destination}`,
-    `museums landmarks viewpoints parks in ${destination}`,
-    `best things to do in ${destination}`,
+    `museums in ${destination}`,
+    `landmarks in ${destination}`,
+    `parks in ${destination}`,
+    `viewpoints in ${destination}`,
+    `things to do in ${destination}`,
   ]);
-}
-
-function isGeneratedPlaceInDestination(place: GooglePlaceDetails, destinationCoordinates: { latitude: number; longitude: number }) {
-  return (
-    typeof place.latitude === "number" &&
-    typeof place.longitude === "number" &&
-    distanceKm({ latitude: place.latitude, longitude: place.longitude }, destinationCoordinates) <= 80
-  );
 }
 
 async function findGeneratedPlaceFromQueries(input: {
@@ -896,11 +1021,13 @@ async function findGeneratedPlaceFromQueries(input: {
   expectedName?: string | null;
   languageCode: string;
   context: GooglePlacesContext;
-  destinationCoordinates: { latitude: number; longitude: number };
+  destinationScope: DestinationScope;
   seenPlaceIds: Set<string>;
 }) {
   for (const query of input.queries) {
-    const places = await findGooglePlaces(query, input.languageCode, input.context, 8);
+    const places = await findGooglePlaces(query, input.languageCode, input.context, 8, {
+      locationBias: buildDestinationLocationBias(input.destinationScope),
+    });
     const ranked = places
       .map((place) => ({ place, score: scoreGeneratedPlaceCandidate(place, input.expectedName) }))
       .filter((candidate) => candidate.score >= 0)
@@ -908,7 +1035,7 @@ async function findGeneratedPlaceFromQueries(input: {
 
     for (const candidate of ranked) {
       const place = normalizeGooglePlaceDetails(candidate.place);
-      if (!place || input.seenPlaceIds.has(place.placeId) || !isGeneratedPlaceInDestination(place, input.destinationCoordinates)) {
+      if (!place || input.seenPlaceIds.has(place.placeId) || !isPlaceInDestinationScope(place, input.destinationScope)) {
         continue;
       }
 
@@ -940,15 +1067,14 @@ function repairedGeneratedActivity(activity: NormalizedGeneratedActivity, place:
 
 export async function enrichItineraryPlaces(
   itinerary: NormalizedGeneratedItinerary,
-  destinationAnchor: { latitude: number | null; longitude: number | null },
+  destinationAnchor: { latitude: number | null; longitude: number | null; viewport?: GooglePlaceViewport | null },
 ): Promise<PersistedItinerary> {
-  if (typeof destinationAnchor.latitude !== "number" || typeof destinationAnchor.longitude !== "number") {
-    throw new Error("Selected itinerary destination did not include Google Place coordinates.");
-  }
-  const destinationCoordinates = {
+  const destinationScope = createDestinationScope({
     latitude: destinationAnchor.latitude,
     longitude: destinationAnchor.longitude,
-  };
+    viewport: destinationAnchor.viewport,
+    dayCount: itinerary.days.length,
+  });
 
   const days = await Promise.all(
     itinerary.days.map(async (day) => {
@@ -964,7 +1090,7 @@ export async function enrichItineraryPlaces(
               expectedName: activity.place.name,
               languageCode: itinerary.locale,
               context: { source: "places.generatedActivityResolution" },
-              destinationCoordinates,
+              destinationScope,
               seenPlaceIds,
             });
         let repaired = needsRepair;
@@ -975,7 +1101,7 @@ export async function enrichItineraryPlaces(
             expectedName: null,
             languageCode: itinerary.locale,
             context: { source: "places.generatedActivityRepair" },
-            destinationCoordinates,
+            destinationScope,
             seenPlaceIds,
           });
           repaired = Boolean(place);

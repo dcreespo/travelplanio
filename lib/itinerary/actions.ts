@@ -229,6 +229,7 @@ async function resolveDestinationForCreation(userId: string, input: ItineraryGen
     description: [refreshed.displayName.text, refreshed.formattedAddress].filter(Boolean).join(", "),
     latitude: refreshed.location?.latitude ?? null,
     longitude: refreshed.location?.longitude ?? null,
+    viewport: refreshed.viewport ?? null,
     types: refreshed.types ?? [],
   };
 
@@ -273,6 +274,7 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
     const enriched = await enrichItineraryPlaces(normalized, {
       latitude: validatedDestination.latitude,
       longitude: validatedDestination.longitude,
+      viewport: validatedDestination.viewport,
     });
 
     itineraryId = randomUUID();
