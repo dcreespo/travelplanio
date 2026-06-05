@@ -30,6 +30,7 @@ import { PhotoAttribution, PlaceImage } from "@/components/travel/place-image";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { startProCheckoutAction, startTripPassCheckoutAction } from "@/lib/billing/actions";
+import { getMaxInclusiveEndDate, getRequestedItineraryDayCount } from "@/lib/itinerary/dates";
 import { createBlankItineraryAction, generateItineraryAction, type GenerateItineraryState } from "@/lib/itinerary/actions";
 import { deleteItineraryAction, toggleItineraryFavoriteAction } from "@/lib/itinerary/mutations";
 
@@ -138,15 +139,16 @@ export function V0AppShell({
     }
   }
 
-  function getDayCount() {
-    if (!startDate || !endDate) return 1;
-    const diff = Math.ceil((new Date(endDate).getTime() - new Date(startDate).getTime()) / (1000 * 60 * 60 * 24));
-    return Math.max(1, diff + 1);
-  }
-
-  const dayCount = getDayCount();
+  const dayCount = getRequestedItineraryDayCount(startDate, endDate);
+  const today = new Date().toISOString().split("T")[0];
+  const maxEndDate = startDate ? getMaxInclusiveEndDate(startDate, maxDaysPerTrip) : undefined;
 
   function handleEndDateChange(val: string) {
+    if (val && maxEndDate && val > maxEndDate) {
+      setEndDate(maxEndDate);
+      return;
+    }
+
     setEndDate(val);
   }
 
@@ -481,10 +483,17 @@ export function V0AppShell({
                     <DatePickerField
                       name="startDate"
                       value={startDate}
-                      min={new Date().toISOString().split("T")[0]}
+                      min={today}
                       onChange={(e) => {
                         setStartDate(e);
-                        if (endDate && e && endDate < e) setEndDate("");
+                        if (endDate && e && endDate < e) {
+                          setEndDate("");
+                          return;
+                        }
+                        if (endDate && e) {
+                          const cappedEndDate = getMaxInclusiveEndDate(e, maxDaysPerTrip);
+                          if (endDate > cappedEndDate) setEndDate(cappedEndDate);
+                        }
                       }}
                       max={endDate || undefined}
                       placeholder="Select start date"
@@ -499,7 +508,7 @@ export function V0AppShell({
                     End Date <span className="font-normal text-muted-foreground">(optional)</span>
                   </label>
                   <div className="relative">
-                    <DatePickerField name="endDate" value={endDate} min={startDate || new Date().toISOString().split("T")[0]} onChange={handleEndDateChange} placeholder="Select end date" label="Select end date" rangeStart={startDate} rangeEnd={endDate} />
+                    <DatePickerField name="endDate" value={endDate} min={startDate || today} max={maxEndDate} onChange={handleEndDateChange} placeholder="Select end date" label="Select end date" rangeStart={startDate} rangeEnd={endDate} />
                   </div>
                 </div>
               </div>
@@ -554,6 +563,7 @@ export function V0AppShell({
           reason={visiblePaywallReason}
           used={visiblePaywallReason === "ai_trip_generation_limit" ? aiTripGenerationQuota?.used ?? generationState.used : generationState.used ?? blankState.used}
           limit={visiblePaywallReason === "ai_trip_generation_limit" ? aiTripGenerationQuota?.limit ?? generationState.limit : generationState.limit ?? blankState.limit}
+          isPro={isPro}
           onClose={() => {
             setLocalPaywallReason(null);
             setDismissedPaywallReason(visiblePaywallReason);
@@ -611,37 +621,62 @@ function DashboardTripPassPaywallModal({ itineraryId, onClose }: { itineraryId: 
   );
 }
 
+function formatNextMonthlyResetDate() {
+  const now = new Date();
+  const resetDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  return new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(resetDate);
+}
+
 function PremiumPaywallModal({
   reason,
   used,
   limit,
+  isPro,
   onClose,
 }: {
   reason: NonNullable<GenerateItineraryState["paywallReason"]>;
   used?: number;
   limit?: number;
+  isPro: boolean;
   onClose: () => void;
 }) {
-  const copy: Record<NonNullable<GenerateItineraryState["paywallReason"]>, { title: string; body: string }> = {
-    ai_trip_generation_limit: {
-      title: "AI trip limit reached",
-      body: "You have reached the Free tier AI itinerary limit. Upgrade to Pro for more AI generations, or close this and continue manually with a blank itinerary.",
-    },
-    trip_length_limit: {
-      title: "Trip length limit reached",
-      body: "Free trips support up to 3 days. Upgrade to Pro to create longer trips, or continue with Free limits.",
-    },
-    trip_count_limit: {
-      title: "Trip limit reached",
-      body: "Free supports up to 5 basic trips. Use Pro for multiple premium trips.",
-    },
-  };
+  const copy: Record<NonNullable<GenerateItineraryState["paywallReason"]>, { title: string; body: string }> = isPro
+    ? {
+        ai_trip_generation_limit: {
+          title: "Monthly AI limit reached",
+          body: `You've used your monthly Pro AI itinerary allowance. Your limits reset on ${formatNextMonthlyResetDate()}.`,
+        },
+        trip_length_limit: {
+          title: "Trip length limit reached",
+          body: "Pro trips support up to 21 days. Choose a shorter date range or continue manually within the current limit.",
+        },
+        trip_count_limit: {
+          title: "Trip limit reached",
+          body: "Your Pro plan supports up to 20 premium trips.",
+        },
+      }
+    : {
+        ai_trip_generation_limit: {
+          title: "AI trip limit reached",
+          body: "You have reached the Free tier AI itinerary limit. Upgrade to Pro for more AI generations, or close this and continue manually with a blank itinerary.",
+        },
+        trip_length_limit: {
+          title: "Trip length limit reached",
+          body: "Free trips support up to 3 days. Upgrade to Pro to create longer trips, or continue with Free limits.",
+        },
+        trip_count_limit: {
+          title: "Trip limit reached",
+          body: "Free supports up to 5 basic trips. Use Pro for multiple premium trips.",
+        },
+      };
   const content = copy[reason];
+  const showProCard = !isPro;
+  const eyebrow = showProCard ? "Upgrade options" : "AI usage limit";
   const usageLabel =
     typeof used === "number" && typeof limit === "number"
       ? reason === "ai_trip_generation_limit"
-        ? `${used}/${limit} AI itineraries used`
-        : `${used}/${limit} used`
+        ? `${limit}/${limit} AI itineraries used`
+        : `${Math.max(used, limit)}/${limit} used`
       : null;
 
   return (
@@ -650,7 +685,7 @@ function PremiumPaywallModal({
       <div className="relative z-10 w-full max-w-2xl rounded-2xl border border-border bg-card p-5 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-primary">Upgrade options</p>
+            <p className="text-xs font-semibold uppercase tracking-wide text-primary">{eyebrow}</p>
             <h2 className="mt-2 text-2xl font-bold tracking-tight text-foreground">{content.title}</h2>
             {usageLabel ? <p className="mt-2 w-fit rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{usageLabel}</p> : null}
             <p className="mt-2 text-sm leading-6 text-muted-foreground">{content.body}</p>
@@ -659,22 +694,24 @@ function PremiumPaywallModal({
             <X className="h-4 w-4" />
           </Button>
         </div>
-        <div className="mt-5 grid gap-3">
-          <div className="rounded-2xl border border-primary/30 bg-primary/10 p-4">
-            <h3 className="text-lg font-semibold text-foreground">Pro</h3>
-            <p className="mt-1 text-sm text-muted-foreground">$39.99/year or $4.99/month for account-wide premium access.</p>
-            <div className="mt-4 grid gap-2">
-              <form action={startProCheckoutAction}>
-                <input type="hidden" name="interval" value="yearly" />
-                <Button type="submit" className="h-11 w-full">Go Pro yearly</Button>
-              </form>
-              <form action={startProCheckoutAction}>
-                <input type="hidden" name="interval" value="monthly" />
-                <Button type="submit" variant="outline" className="h-11 w-full">Go Pro monthly</Button>
-              </form>
+        {showProCard ? (
+          <div className="mt-5 grid gap-3">
+            <div className="rounded-2xl border border-primary/30 bg-primary/10 p-4">
+              <h3 className="text-lg font-semibold text-foreground">Pro</h3>
+              <p className="mt-1 text-sm text-muted-foreground">$39.99/year or $4.99/month for account-wide premium access.</p>
+              <div className="mt-4 grid gap-2">
+                <form action={startProCheckoutAction}>
+                  <input type="hidden" name="interval" value="yearly" />
+                  <Button type="submit" className="h-11 w-full">Go Pro yearly</Button>
+                </form>
+                <form action={startProCheckoutAction}>
+                  <input type="hidden" name="interval" value="monthly" />
+                  <Button type="submit" variant="outline" className="h-11 w-full">Go Pro monthly</Button>
+                </form>
+              </div>
             </div>
           </div>
-        </div>
+        ) : null}
         <Button type="button" variant="ghost" className="mt-4 w-full text-muted-foreground" onClick={onClose}>
           Continue without upgrading
         </Button>

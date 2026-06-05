@@ -203,7 +203,7 @@ export function DestinationAutocomplete({
         aria-activedescendant={activeIndex >= 0 ? `${listboxId}-${activeIndex}` : undefined}
         aria-invalid={invalid}
         autoComplete="off"
-        className={cn("h-12 border-border bg-secondary pl-11 transition-all focus:border-primary", invalid ? "border-destructive/70 focus-visible:border-destructive" : null, className)}
+        className={cn("h-12 border-border bg-secondary pl-11 text-sm transition-all focus:border-primary md:text-sm", invalid ? "border-destructive/70 focus-visible:border-destructive" : null, className)}
         required={required}
       />
 

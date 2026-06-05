@@ -7,6 +7,7 @@ import { z } from "zod";
 import { assertLimitAllowed, canAddActivityToDay, canAddDay } from "@/lib/billing/entitlements";
 import { requireItineraryEditorAccess, requireItineraryOwner } from "@/lib/itinerary/access";
 import { addDays } from "@/lib/itinerary/dates";
+import { STOP_NOTES_MAX_LENGTH } from "@/lib/itinerary/notes";
 import { findGooglePlace, getGoogleMapPoiDetails, getGooglePlaceDetails, isInvalidGooglePlaceIdError, type GooglePlaceDetails } from "@/lib/places/google";
 import { backfillGooglePlacePhotosForItinerary, upsertGooglePlacePhotoForActivity } from "@/lib/places/photo-metadata";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
@@ -224,6 +225,32 @@ export async function updateDayAction(formData: FormData) {
     .eq("itinerary_id", itineraryId);
 
   revalidateItinerary(itineraryId);
+}
+
+const activityNotesSchema = z.object({
+  itineraryId: z.string().uuid(),
+  activityId: z.string().uuid(),
+  notes: z.string().trim().max(STOP_NOTES_MAX_LENGTH).nullable(),
+});
+
+export async function updateActivityNotesAction(formData: FormData) {
+  const data = activityNotesSchema.parse({
+    itineraryId: formData.get("itineraryId"),
+    activityId: formData.get("activityId"),
+    notes: String(formData.get("notes") ?? "").trim() || null,
+  });
+  const { supabase } = await requireItineraryEditorAccess(data.itineraryId);
+  const { error } = await supabase
+    .from("activities")
+    .update({ notes: data.notes })
+    .eq("id", data.activityId)
+    .eq("itinerary_id", data.itineraryId);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  revalidateItinerary(data.itineraryId);
 }
 
 export async function addDayAction(formData: FormData) {

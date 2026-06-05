@@ -22,3 +22,7 @@ export function addDays(date: string, days: number) {
   value.setUTCDate(value.getUTCDate() + days);
   return value.toISOString().slice(0, 10);
 }
+
+export function getMaxInclusiveEndDate(startDate: string, maxDays: number) {
+  return addDays(startDate, Math.max(1, maxDays) - 1);
+}

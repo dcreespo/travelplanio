@@ -8,6 +8,7 @@ import { DatePickerField } from "@/components/app/date-picker-field";
 import { DestinationAutocomplete, type SelectedDestination } from "@/components/app/destination-autocomplete";
 import { openAuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
+import { getMaxInclusiveEndDate, getRequestedItineraryDayCount } from "@/lib/itinerary/dates";
 
 export function GuestCreateShell({
   maxDaysPerTrip = 3,
@@ -20,21 +21,12 @@ export function GuestCreateShell({
   const [endDate, setEndDate] = useState("");
   const [showDestinationError, setShowDestinationError] = useState(false);
 
-  function getDayCount() {
-    if (!startDate || !endDate) return 1;
-    const diff = Math.ceil((new Date(endDate).getTime() - new Date(startDate).getTime()) / 86_400_000);
-    return Math.max(1, Math.min(diff + 1, maxDaysPerTrip));
-  }
-
   function handleEndDateChange(value: string) {
-    if (startDate) {
-      const diff = Math.ceil((new Date(value).getTime() - new Date(startDate).getTime()) / 86_400_000);
-      if (diff + 1 > maxDaysPerTrip) {
-        const capped = new Date(startDate);
-        capped.setDate(capped.getDate() + maxDaysPerTrip - 1);
-        setEndDate(capped.toISOString().split("T")[0]);
-        return;
-      }
+    const maxEndDate = startDate ? getMaxInclusiveEndDate(startDate, maxDaysPerTrip) : undefined;
+
+    if (value && maxEndDate && value > maxEndDate) {
+      setEndDate(maxEndDate);
+      return;
     }
 
     setEndDate(value);
@@ -58,15 +50,9 @@ export function GuestCreateShell({
     });
   }
 
-  const dayCount = getDayCount();
+  const dayCount = getRequestedItineraryDayCount(startDate, endDate);
   const today = new Date().toISOString().split("T")[0];
-  const maxEndDate = startDate
-    ? (() => {
-        const capped = new Date(startDate);
-        capped.setDate(capped.getDate() + maxDaysPerTrip - 1);
-        return capped.toISOString().split("T")[0];
-      })()
-    : undefined;
+  const maxEndDate = startDate ? getMaxInclusiveEndDate(startDate, maxDaysPerTrip) : undefined;
 
   return (
     <main className="mx-auto max-w-7xl px-4 pb-16 pt-32 sm:px-6 lg:px-8">
@@ -111,7 +97,14 @@ export function GuestCreateShell({
                   value={startDate}
                   onChange={(value) => {
                     setStartDate(value);
-                    if (endDate && value && endDate < value) setEndDate("");
+                    if (endDate && value && endDate < value) {
+                      setEndDate("");
+                      return;
+                    }
+                    if (endDate && value) {
+                      const cappedEndDate = getMaxInclusiveEndDate(value, maxDaysPerTrip);
+                      if (endDate > cappedEndDate) setEndDate(cappedEndDate);
+                    }
                   }}
                   min={today}
                   max={endDate || undefined}

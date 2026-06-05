@@ -39,6 +39,7 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Users can add activities until a day has 12 activities.
 - Users can add a manual activity before the first stop, between existing stops through the transfer-time row, or after the last stop.
 - Adding a manual activity requires selecting a Google Places suggestion. Users do not manually enter title, description, category, address, duration, phone, hours, website, or map fields; those fields are filled from Google Places when available.
+- Users can add, edit, and clear concise shared notes on stops they can edit; notes are itinerary content, stay visible on stop cards without selecting the stop, preserve line breaks, are character-limited, and do not change provider-backed place details.
 - Users cannot manually edit activity detail fields in the first version after the place-backed activity is created.
 - Users can delete activities through a two-step inline delete flow: first click changes the action to `Confirm delete`, and the second click removes the activity without opening a modal. Clicking elsewhere resets the confirmation state.
 - Users can use permitted AI activity tools to preview a replacement stop, a nearby alternative, or non-place detail changes such as shorter or more immersive visit guidance before applying them.
@@ -49,19 +50,19 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Approximate total time is derived from activity durations plus the same coordinate-based approximate transfer times displayed between consecutive stops. Missing coordinates contribute 0 transfer minutes rather than blocking the total.
 - Empty itinerary days still count as days, but contribute 0 stops and 0 minutes.
 - Users switch days with informative horizontally scrollable day tabs that show the day number plus secondary metadata such as weekday, flexible dates, stop count, or empty state.
-- Users scan selected-day activities through compact timeline-style stop cards. Unselected cards show essential planning information only, such as category, description, duration, and address; rich provider details such as rating, opening state, hours, phone, and website are reserved for selected/detail surfaces.
+- Users scan selected-day activities through compact timeline-style stop cards. Unselected cards show essential planning information only, such as category, description, duration, address, and visible notes. On desktop, selected left-panel cards avoid duplicating rich provider details that are already shown in the map detail card, such as rating, opening state, hours, phone, and website; mobile keeps those details in the selected stop card because the map card may not be visible at the same time.
 - Users see approximate travel time between consecutive activities from coordinate-based calculations with mode-aware labels for walking, transit, and driving. Google Routes is not called for these estimates.
 - The selected activity card has a stronger visual state and may expand to show richer detail or imagery.
 - Users can view selected-day activity locations and route order on a supporting map.
 - Owners and editor collaborators can discover nearby Google Places POIs on the itinerary map as a separate overlay from itinerary stop pins.
-- Clicking a POI opens a Travelplanio-styled place detail card with location, category, rating, opening status/hours when available, phone, website, Google Maps link, and photo when available. The card shows a skeleton until full details are available rather than progressively rendering partial details.
+- Clicking a POI opens a Travelplanio-styled place detail card with location, category, rating, opening status/full-week hours when available, phone, website, Google Maps link, and photo when available. The card shows a skeleton until full details are available rather than progressively rendering partial details.
 - Owners and editor collaborators can add a selected POI to the trip as the last activity of a selected day; one-day trips show a direct add button, while multi-day trips expose a scrollable day picker.
 - Days with 12 activities are disabled in the POI add-to-trip day picker and cannot receive more POI activities.
 - Users see simple sequential map pin numbers scoped to the selected day, while day and stop context remains available in map popups and itinerary cards.
 - Selecting a day updates visible cards, map pins, route line, map bounds, and selected activity state.
 - Inactive-day pins and routes are hidden unless a future full-trip map mode is introduced.
 - Selecting an activity card highlights the matching stop and pans the map when coordinates are available.
-- Selecting a map pin highlights and scrolls to the matching activity card, and the map detail card uses the same place-detail surface as native Google POIs. Owner and editor views show remove-from-trip for stops already in the trip.
+- Selecting a map pin highlights and scrolls to the matching activity card, and the map detail card uses the same provider-detail surface as native Google POIs without showing itinerary notes. Owner and editor views show remove-from-trip for stops already in the trip.
 - Users can pan away from the route freely; an explicit center-route control returns the map to the selected day's route.
 - Mobile users can switch between itinerary-first plan view and map view.
 - Desktop users see a full-width two-panel workspace with a primary itinerary panel and supporting map.
@@ -70,6 +71,7 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Dashboard trip cards show active Trip Pass status with a visible badge or pill on unlocked itineraries.
 - Dashboard trip cards show itinerary creation timing by calendar days, so a trip created on the previous calendar day is not labeled as today just because fewer than 24 hours have elapsed.
 - Users see Google Places photos for mapped trip and activity image slots when available, with Google attribution preserved and local default travel imagery as the fallback.
+- Users see an expandable weekly opening-hours schedule from the open/closed status row for selected stops and POI detail cards, using compact labels when needed rather than showing only the first weekday.
 - Place and trip image areas remain reserved while loading, show a dark branded skeleton instead of a black gap, and fade loaded images in smoothly.
 - Users may see v0-style controls such as duplicate trip and overflow menus before those actions persist data.
 
@@ -125,6 +127,7 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 ## Editing Constraints
 
 - Itinerary owners and editor collaborators can edit saved itinerary content once editing behavior is enabled in the v0 detail layout.
+- Itinerary owners and editor collaborators can edit stop notes, while read-only public and demo itinerary views can only display existing notes.
 - Public read-only user itinerary sharing is out of scope for MVP.
 - Authenticated collaborators can view and edit shared itineraries only through private collaboration access.
 - Drag-and-drop updates preserve each activity's day membership unless a future feature explicitly allows cross-day moves.
@@ -135,7 +138,9 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Server actions enforce owner or editor access for content edits, owner-only access for trip deletion/collaborator management, plan-specific max days, min 1 day, and max 12 activities per day.
 - Server actions enforce Trip Pass and Pro entitlements for collaboration, AI edits, and AI trip generation usage.
 - Premium limit states surface upgrade choices with Trip Pass, Pro, and a visible continue-without-upgrading option. Closing or continuing without upgrading does not run the premium action.
-- Premium limit states only offer Trip Pass checkout when an existing itinerary ID is available. Creation-time limits without an itinerary offer Pro or continuing within Free limits.
+- Creation date pickers prevent users from selecting more days than the current tier permits before submit, while server actions still enforce max trip length.
+- Premium limit states only offer Trip Pass checkout when an existing itinerary ID is available and the current saved itinerary can be unlocked. Creation-time limits without an itinerary offer Pro where applicable or continuing within current limits.
+- Pro AI limit states explain the monthly reset instead of showing Pro or Trip Pass purchase prompts. Trip Pass AI limit states offer Pro as the next account-wide option, not another Trip Pass for the same itinerary.
 - Active Trip Pass itineraries cannot change destination; users must create a new trip for a different city.
 - Activity add server actions validate selected Google Places IDs server-side, ensure selected places are near the trip destination, and do not persist arbitrary free-text places as mapped activities.
 - AI edit apply actions validate owner or editor access server-side, pass through an owner/trip entitlement boundary, preserve day/activity membership constraints, and clear stale persisted transfer estimates when places, order, or durations change so coordinate-based UI estimates are recalculated from current activities.
