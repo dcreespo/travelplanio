@@ -20,6 +20,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Use Stripe-hosted Checkout Sessions for Trip Pass and Pro purchases.
 - Use Stripe-hosted Customer Portal for payment methods, invoices, cancellation, and subscription management.
 - Use webhook-backed local billing state for entitlements.
+- Use Vercel Web Analytics from the root layout to collect privacy-friendly page-view analytics on deployed Vercel environments.
 - Use Places API New from server-side code for destination autocomplete, selected-place validation, manual activity place validation, place search, POI discovery, photo metadata, and enrichment.
 - Use Google Maps JavaScript API client-side for interactive itinerary map rendering.
 - Route server-side Google Places and Place Photos calls through a single Google gateway that owns field masks, SKU labels, structured logging, request dedupe, rate limits, and kill-switch checks.
@@ -89,6 +90,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - `MobileMenu`: full-screen hamburger navigation for public and authenticated mobile headers.
 - `SiteFooter`: landing footer with centered brand copy and copyright.
 - Root layout loads Geist Sans and Geist Mono through `next/font/google`.
+- Root layout renders Vercel Web Analytics once for all routes.
 - `AuthForm`: shared sign-up and login form patterns, including login password recovery entry.
 - `PasswordResetRequestForm`: reusable password reset email request form for signed-out recovery and signed-in Security settings.
 - `PasswordUpdateForm`: password update form for active Supabase recovery sessions.

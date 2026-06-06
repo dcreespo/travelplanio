@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 
 import { AuthModal } from "@/components/auth/auth-modal";
 import { getAppUrl } from "@/lib/env";
@@ -54,6 +55,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       <body className={`${geistSans.variable} ${geistMono.variable}`}>
         {children}
         <AuthModal />
+        <Analytics />
       </body>
     </html>
   );
