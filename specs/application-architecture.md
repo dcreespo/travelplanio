@@ -137,7 +137,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Premium prompts are entitlement-aware: creation flows do not offer Trip Pass, Free saved trips offer Trip Pass only when the current itinerary can be unlocked, Trip Pass AI exhaustion offers Pro only, and Pro AI exhaustion explains the reset timing without purchase cards.
 - Stripe webhooks update Pro subscription state and Trip Pass unlocks; success URLs only show non-authoritative messages.
 - Trip Pass Checkout metadata includes `type=trip_pass`, `source=existing_itinerary`, `user_id`, and `itinerary_id`.
-- Trip Pass Checkout cannot start without an authenticated owned itinerary ID.
+- Trip Pass Checkout cannot start without an authenticated owned itinerary ID, and persistent itinerary-detail upsell cards or buttons are not shown outside premium limit prompts.
 - The Stripe webhook creates active itinerary-attached Trip Pass rows only after verifying payment and itinerary ownership.
 - Auth modal recovery navigation closes the modal when users move to `/forgot-password`.
 

@@ -30,7 +30,7 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 - Free supports up to 5 basic trips, 3 days/trip, 1 AI trip/month, 3 AI edits/month, private saved trip workspaces, and no collaboration.
 - Trip Pass costs $4.99 one-time and unlocks one existing owned itinerary for up to 21 days, 5 AI trip generations for that itinerary, 50 AI edits for that itinerary, and collaboration on that itinerary.
 - Trip Pass is never a prepaid credit and cannot be bought before a trip exists. It is attached to one `itinerary_id` after successful Stripe checkout and webhook processing.
-- Users can unlock an existing owned itinerary with Trip Pass from the itinerary page, dashboard trip actions, or premium limit prompts.
+- Users can unlock an existing owned itinerary with Trip Pass from dashboard trip actions or premium limit prompts.
 - Pro costs $39.99/year or $4.99/month and unlocks up to 20 premium trips, 21 days/trip, 10 AI trip generations/month, 100 AI edits/month, and collaboration account-wide.
 - All tiers support up to 12 activities/stops per day.
 - If AI trip generation is unavailable because of usage limits, users can create a blank itinerary canvas and add days/stops manually within their plan limits.
