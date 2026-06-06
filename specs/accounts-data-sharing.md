@@ -33,7 +33,7 @@ Travelplanio stores user profiles and itineraries in Supabase Postgres, with Sup
 - Users can add Google Places POIs from the owner itinerary map to owned itinerary days, with the same ownership and max 12 activities/day enforcement as manual activity creation.
 - Users can unlock Pro account-wide billing through Stripe-hosted Checkout.
 - Users can unlock Trip Pass for one owned itinerary through Stripe-hosted Checkout.
-- Users can start existing-itinerary Trip Pass checkout from the itinerary page or from the dashboard trip-card overflow menu.
+- Users can start existing-itinerary Trip Pass checkout from the dashboard trip-card overflow menu or from premium limit prompts.
 - Users can open Stripe-hosted Customer Portal from Account settings to manage payment methods, invoices, cancellation, and subscriptions.
 - Public read-only user itinerary sharing is not part of the MVP; itinerary access is limited to owners and authenticated editor collaborators.
 - Signed-in users can open an avatar account menu with identity, Dashboard, Account settings, Subscription, and Sign out.

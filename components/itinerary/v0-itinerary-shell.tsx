@@ -819,15 +819,6 @@ export function V0ItineraryShell({
                     </Button>
                   ) : null}
 
-                  {canUnlockTrip ? (
-                    <form action={startTripPassCheckoutAction}>
-                      <input type="hidden" name="itineraryId" value={itinerary.id} />
-                      <Button type="submit" size="sm" className="hidden h-8 bg-primary text-primary-foreground hover:bg-primary/90 sm:inline-flex">
-                        Unlock this trip
-                      </Button>
-                    </form>
-                  ) : null}
-
                   {canDeleteTrip ? (
                     <>
                       <div className="relative">
@@ -864,28 +855,7 @@ export function V0ItineraryShell({
 
               <div>
                 <div className="mb-3 flex items-center gap-2">
-                  {canUnlockTrip ? (
-                    <div className="flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/10 px-4 py-3">
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-foreground">Unlock this trip</p>
-                        <p className="text-xs leading-5 text-muted-foreground">Use Trip Pass for this saved itinerary only, or choose Pro for multiple trips.</p>
-                      </div>
-                      <div className="flex shrink-0 gap-2">
-                        <form action={startTripPassCheckoutAction}>
-                          <input type="hidden" name="itineraryId" value={itinerary.id} />
-                          <Button type="submit" size="sm" className="bg-primary text-primary-foreground hover:bg-primary/90">
-                            Unlock this trip
-                          </Button>
-                        </form>
-                        <form action={startProCheckoutAction}>
-                          <input type="hidden" name="interval" value="yearly" />
-                          <Button type="submit" size="sm" variant="outline">
-                            Go Pro
-                          </Button>
-                        </form>
-                      </div>
-                    </div>
-                  ) : billing?.entitlementKind === "trip_pass" ? (
+                  {billing?.entitlementKind === "trip_pass" ? (
                     <div className="w-full rounded-2xl border border-primary/20 bg-primary/10 px-4 py-3 text-sm font-medium text-primary">
                       This trip is unlocked with Trip Pass.
                     </div>

@@ -6,7 +6,7 @@ Quick reference to all system specs. Search-optimized with keywords.
 
 ## [Travelplanio Product Scope](./travelplanio-product-scope.md)
 
-Travelplanio MVP, product goals, landing page, SEO, conversion copy, pricing, Stripe Checkout, Stripe Customer Portal, Free plan, existing-itinerary-only Trip Pass, Pro subscription, public itinerary creation form, blank itinerary fallback, private authenticated collaboration, editor collaborators, public demo itinerary CTA, no public read-only user itinerary sharing, auth-gated generation, English-only UI, non-locale routes, no legacy locale redirects, fixed v0 visual theme, no theme switcher, no language switcher, Google Places activity photos, default fallback trip images, placeholder v0 actions, no map style selector, MVP versus Phase 2 boundaries.
+Travelplanio MVP, product goals, landing page, SEO, conversion copy, pricing, Stripe Checkout, Stripe Customer Portal, Free plan, existing-itinerary-only Trip Pass, Pro subscription, dashboard and premium-modal Trip Pass unlock, no persistent itinerary-detail Trip Pass upsell, public itinerary creation form, blank itinerary fallback, private authenticated collaboration, editor collaborators, public demo itinerary CTA, no public read-only user itinerary sharing, auth-gated generation, English-only UI, non-locale routes, no legacy locale redirects, fixed v0 visual theme, no theme switcher, no language switcher, Google Places activity photos, default fallback trip images, placeholder v0 actions, no map style selector, MVP versus Phase 2 boundaries.
 
 **Source**: planned `app/`, `app/sitemap.ts`, `app/robots.ts`
 
