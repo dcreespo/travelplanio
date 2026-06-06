@@ -57,7 +57,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - `/app`: authenticated dashboard includes owned trips and private trips shared with the user as editor collaborator, with shared trips visually labeled.
 - `/app/settings`: authenticated account settings page with Profile, Security, Subscription, and Usage sections. The Profile section preserves username and display-name editing, Security sends password reset email, Subscription shows the local billing overview, and Usage shows current plan/quota consumption.
 - `/app?tab=create`: authenticated itinerary generation form inside the dashboard shell for redirects that must open Create directly.
-- `/trip-pass`: public explanation page for the existing-itinerary-only Trip Pass model. It sends users to create a trip or choose an owned trip to unlock; it never starts checkout without an itinerary.
+- `/trip-pass`: public SEO/acquisition explanation page for the existing-itinerary-only Trip Pass model. It sends users to create a trip or choose an owned trip to unlock; it never starts checkout without an itinerary.
 - `/app/itineraries/[id]`: editable owner itinerary view using the v0 trip layout and existing map implementation.
 - `/api/places/autocomplete`: server-side Places API New autocomplete proxy for destination and activity suggestions, including session-token forwarding.
 - `/api/places/pois`: server-side Places API New nearby/text/details proxy for itinerary map POI discovery and selected POI detail cards.
@@ -72,10 +72,11 @@ Travelplanio is a production-oriented Next.js App Router application with server
 
 - `/` is the primary SEO page and is indexable.
 - `/demo/rome` can be indexable while it remains a polished public example with a CTA back to `/new`.
+- `/trip-pass` is an indexable public acquisition page with canonical, Open Graph, and Twitter metadata.
 - `/new`, `/login`, `/forgot-password`, `/reset-password`, `/signup`, `/app/*`, and `/itineraries/[id]` are `noindex,nofollow`.
 - `robots.txt` disallows `/api/` and `/app/`.
 - `/new` and `/itineraries/[id]` are not blocked in `robots.txt` so crawlers can see route-level `noindex` if those URLs are discovered.
-- `sitemap.xml` includes only public indexable pages such as `/` and `/demo/rome`.
+- `sitemap.xml` includes only public indexable pages such as `/`, `/demo/rome`, and `/trip-pass`.
 - Public read-only user itinerary sharing and public itinerary discovery are out of scope for MVP.
 
 ## Main Components

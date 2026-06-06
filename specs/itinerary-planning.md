@@ -37,7 +37,7 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Users can add days within their plan limit: 3 days on Free and 21 days on Trip Pass or Pro.
 - Users can delete days while at least 1 day remains.
 - Users can add activities until a day has 12 activities.
-- Users can add a manual activity before the first stop, between existing stops through the transfer-time row, or after the last stop.
+- Users can add a manual activity before the first stop, between existing stops through the transfer-time connector row, or after the last stop. Edge insertion rows and connector rows reveal inline add-stop affordances on hover/focus in editable views. Opening an insertion form replaces that position's insertion row until the user adds or cancels the stop.
 - Adding a manual activity requires selecting a Google Places suggestion. Users do not manually enter title, description, category, address, duration, phone, hours, website, or map fields; those fields are filled from Google Places when available.
 - Users can add, edit, and clear concise shared notes on stops they can edit; notes are itinerary content, stay visible on stop cards without selecting the stop, preserve line breaks, are character-limited, and do not change provider-backed place details.
 - Users cannot manually edit activity detail fields in the first version after the place-backed activity is created.
@@ -49,7 +49,7 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Users see compact trip-level header stats for total itinerary days, total stops, and approximate total time.
 - Approximate total time is derived from activity durations plus the same coordinate-based approximate transfer times displayed between consecutive stops. Missing coordinates contribute 0 transfer minutes rather than blocking the total.
 - Empty itinerary days still count as days, but contribute 0 stops and 0 minutes.
-- Users switch days with informative horizontally scrollable day tabs that show the day number plus secondary metadata such as weekday, flexible dates, stop count, or empty state.
+- Users switch days with informative horizontally scrollable day tabs that show the day number plus secondary metadata such as weekday, flexible dates, stop count, or empty state. Day-tab scroll controls stay visible with their extra side gutters only when the tab strip actually overflows.
 - Users scan selected-day activities through compact timeline-style stop cards. Unselected cards show essential planning information only, such as category, description, duration, address, and visible notes. On desktop, selected left-panel cards avoid duplicating rich provider details that are already shown in the map detail card, such as rating, opening state, hours, phone, and website; mobile keeps those details in the selected stop card because the map card may not be visible at the same time.
 - Users see approximate travel time between consecutive activities from coordinate-based calculations with mode-aware labels for walking, transit, and driving. Google Routes is not called for these estimates.
 - The selected activity card has a stronger visual state and may expand to show richer detail or imagery.

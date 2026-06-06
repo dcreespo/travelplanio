@@ -5,13 +5,39 @@ import { ArrowRight, CheckCircle2, CreditCard, MapPinned } from "lucide-react";
 import { PublicHeader } from "@/components/navigation/public-header";
 import { Button } from "@/components/ui/button";
 import { hasActivePro, hasTripPass } from "@/lib/billing/entitlements";
+import { DEFAULT_OG_IMAGE, SITE_NAME, SITE_OG_IMAGE } from "@/lib/seo";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
+const tripPassDescription =
+  "Unlock premium Travelplanio features for one saved itinerary with Trip Pass. Get higher trip limits, more AI edits, and collaboration for a single trip.";
+
 export const metadata: Metadata = {
-  title: "Trip Pass",
-  description: "Unlock premium Travelplanio features for one saved itinerary.",
+  title: "Trip Pass for One Travel Itinerary",
+  description: tripPassDescription,
+  alternates: {
+    canonical: "/trip-pass",
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
+  openGraph: {
+    title: "Trip Pass for One Travel Itinerary | Travelplanio",
+    description: tripPassDescription,
+    url: "/trip-pass",
+    siteName: SITE_NAME,
+    images: DEFAULT_OG_IMAGE,
+    locale: "en_US",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Trip Pass for One Travel Itinerary | Travelplanio",
+    description: tripPassDescription,
+    images: [SITE_OG_IMAGE],
+  },
 };
 
 export default async function TripPassPage() {

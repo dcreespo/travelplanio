@@ -333,6 +333,7 @@ export function V0ItineraryShell({
   const itineraryScrollRef = useRef<HTMLDivElement | null>(null);
   const dayTabsRef = useRef<HTMLDivElement | null>(null);
   const pendingActiveDayNumberRef = useRef<number | null>(null);
+  const [dayTabsOverflow, setDayTabsOverflow] = useState(false);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
 
   useEffect(() => {
@@ -435,6 +436,35 @@ export function V0ItineraryShell({
   const canDeleteDay = sortedDays.length > 1;
   const canAddActivity = activities.length < maxActivitiesPerDay;
   const normalizedAddingActivityAt = addingActivityAt === null ? null : Math.min(Math.max(addingActivityAt, 0), activities.length);
+
+  const updateDayTabsOverflow = useCallback(() => {
+    const container = dayTabsRef.current;
+    setDayTabsOverflow(container ? container.scrollWidth - container.clientWidth > 1 : false);
+  }, []);
+
+  useEffect(() => {
+    const container = dayTabsRef.current;
+    const frameId = window.requestAnimationFrame(updateDayTabsOverflow);
+
+    if (!container) {
+      return () => window.cancelAnimationFrame(frameId);
+    }
+
+    window.addEventListener("resize", updateDayTabsOverflow);
+
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver(updateDayTabsOverflow);
+      resizeObserver.observe(container);
+      Array.from(container.children).forEach((child) => resizeObserver?.observe(child));
+    }
+
+    return () => {
+      window.cancelAnimationFrame(frameId);
+      window.removeEventListener("resize", updateDayTabsOverflow);
+      resizeObserver?.disconnect();
+    };
+  }, [activeDay?.id, canAddDay, canUnlockTrip, isEditing, readonly, sortedDays.length, updateDayTabsOverflow]);
 
   useEffect(() => {
     if (!selectedActivity?.google_place_id) {
@@ -886,21 +916,21 @@ export function V0ItineraryShell({
                       name="title"
                       value={draftTripTitle}
                       onChange={(event) => setDraftTripTitle(event.target.value)}
-                      className="min-w-0 flex-1 rounded-xl border border-border bg-secondary px-3 py-2 text-2xl font-bold tracking-tight outline-none transition-all duration-300 focus:border-primary"
+                      className="min-w-0 flex-1 rounded-xl border border-border bg-secondary px-3 py-2 text-2xl font-bold tracking-tight outline-none transition-all duration-300 focus:border-amber-400"
                     />
                     <div className="flex justify-end gap-2">
                       <Button
                         type="button"
-                        variant="outline"
                         size="sm"
                         onClick={() => {
                           setDraftTripTitle(optimisticTitle);
                           setEditingTripTitle(false);
                         }}
+                        className="bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground"
                       >
                         Cancel
                       </Button>
-                      <Button type="submit" size="sm" disabled={!draftTripTitle.trim() || draftTripTitle.trim() === optimisticTitle.trim()}>
+                      <Button type="submit" size="sm" disabled={!draftTripTitle.trim() || draftTripTitle.trim() === optimisticTitle.trim()} className="bg-amber-400 text-black hover:bg-amber-300">
                         Save title
                       </Button>
                     </div>
@@ -921,7 +951,7 @@ export function V0ItineraryShell({
                             setEditingTripTitle(true);
                           }}
                           aria-label="Edit trip title"
-                          className="opacity-100 transition-opacity sm:opacity-0 sm:group-hover/title:opacity-100 sm:focus-visible:opacity-100"
+                          className="text-muted-foreground opacity-100 transition-opacity hover:bg-amber-400/10 hover:text-amber-200 focus-visible:bg-amber-400/10 sm:opacity-0 sm:group-hover/title:opacity-100 sm:focus-visible:opacity-100"
                         >
                           <Pencil className="h-4 w-4" />
                         </Button>
@@ -964,15 +994,17 @@ export function V0ItineraryShell({
             </div>
 
             <div className="group/days relative overflow-hidden border-t border-border">
-              <button
-                type="button"
-                onClick={() => scrollDayTabs("previous")}
-                className="absolute left-2 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-background/90 text-muted-foreground opacity-0 shadow-lg backdrop-blur transition-all hover:border-primary/40 hover:text-foreground group-hover/days:opacity-100 group-focus-within/days:opacity-100 lg:flex"
-                aria-label="Scroll days left"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <div ref={dayTabsRef} className="day-tabs-scroll flex gap-2 overflow-x-auto px-4 py-3 sm:px-8 lg:mx-14 lg:px-0">
+              {dayTabsOverflow ? (
+                <button
+                  type="button"
+                  onClick={() => scrollDayTabs("previous")}
+                  className="absolute left-2 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-background/90 text-muted-foreground shadow-lg backdrop-blur transition-all hover:border-primary/40 hover:text-foreground lg:flex"
+                  aria-label="Scroll days left"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+              ) : null}
+              <div ref={dayTabsRef} className={cn("day-tabs-scroll flex gap-2 overflow-x-auto px-4 py-3 sm:px-8", dayTabsOverflow ? "lg:mx-14 lg:px-0" : null)}>
                 {sortedDays.map((day) => {
                   const isActive = day.id === activeDay?.id;
                   const dayStats = dayStatsById.get(day.id) ?? getDayStats([], day.transfer_estimates);
@@ -1019,14 +1051,16 @@ export function V0ItineraryShell({
                   </form>
                 ) : null}
               </div>
-              <button
-                type="button"
-                onClick={() => scrollDayTabs("next")}
-                className="absolute right-2 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-background/90 text-muted-foreground opacity-0 shadow-lg backdrop-blur transition-all hover:border-primary/40 hover:text-foreground group-hover/days:opacity-100 group-focus-within/days:opacity-100 lg:flex"
-                aria-label="Scroll days right"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
+              {dayTabsOverflow ? (
+                <button
+                  type="button"
+                  onClick={() => scrollDayTabs("next")}
+                  className="absolute right-2 top-1/2 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-border bg-background/90 text-muted-foreground shadow-lg backdrop-blur transition-all hover:border-primary/40 hover:text-foreground lg:flex"
+                  aria-label="Scroll days right"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              ) : null}
             </div>
           </div>
 
@@ -1042,7 +1076,7 @@ export function V0ItineraryShell({
                         name="title"
                         defaultValue={activeDay.title ?? ""}
                         placeholder="Day title"
-                        className="mt-1 w-full rounded-md border border-border bg-background/70 px-2 py-1 text-xl font-semibold leading-tight outline-none focus:border-primary"
+                        className="mt-1 w-full rounded-md border border-border bg-background/70 px-2 py-1 text-xl font-semibold leading-tight outline-none focus:border-amber-400"
                       />
                     ) : (
                       <h2 className="mt-1 text-xl font-semibold leading-tight">{activeDay?.title || `Day ${activeDay?.day_number ?? 1}`}</h2>
@@ -1052,7 +1086,7 @@ export function V0ItineraryShell({
                   <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                     {isEditing && activeDay ? (
                       <>
-                        <Button type="button" variant="ghost" size="icon-sm" onClick={() => setEditingDay((current) => !current)} aria-label="Edit day" className="opacity-100 transition-opacity sm:opacity-0 sm:group-hover/day-summary:opacity-100 sm:focus-visible:opacity-100">
+                        <Button type="button" variant="ghost" size="icon-sm" onClick={() => setEditingDay((current) => !current)} aria-label="Edit day" className="text-muted-foreground opacity-100 transition-opacity hover:bg-amber-400/10 hover:text-amber-200 focus-visible:bg-amber-400/10 sm:opacity-0 sm:group-hover/day-summary:opacity-100 sm:focus-visible:opacity-100">
                           <Pencil className="h-4 w-4" />
                         </Button>
                         <Button type="button" variant="ghost" size="icon-sm" onClick={() => setActiveAiModal({ scope: "day", dayId: activeDay.id })} aria-label="AI day tools" className="text-muted-foreground opacity-100 transition-opacity hover:bg-primary/10 hover:text-primary sm:opacity-0 sm:group-hover/day-summary:opacity-100 sm:focus-visible:opacity-100">
@@ -1084,7 +1118,7 @@ export function V0ItineraryShell({
                     defaultValue={activeDay.summary ?? ""}
                     placeholder="Day summary"
                     rows={2}
-                    className="mt-3 w-full resize-y rounded-lg border border-border bg-background/70 px-3 py-2 text-sm leading-6 text-muted-foreground outline-none focus:border-primary"
+                    className="mt-3 w-full resize-y rounded-lg border border-border bg-background/70 px-3 py-2 text-sm leading-6 text-muted-foreground outline-none focus:border-amber-400"
                   />
                 ) : activeDayStats.stops ? (
                   activeDay?.summary ? <p className="mt-3 text-sm leading-6 text-muted-foreground">{activeDay.summary}</p> : null
@@ -1096,10 +1130,10 @@ export function V0ItineraryShell({
                     <form id={dayEditFormId} action={saveDay} className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-end">
                       <input type="hidden" name="itineraryId" value={itinerary.id} />
                       <input type="hidden" name="dayId" value={activeDay.id} />
-                      <input name="date" type="date" defaultValue={activeDay.date ?? ""} className="min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary sm:mr-auto" />
+                      <input name="date" type="date" defaultValue={activeDay.date ?? ""} className="min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-amber-400 sm:mr-auto" />
                       <div className="flex justify-end gap-2">
-                        <Button type="button" variant="outline" size="sm" onClick={() => setEditingDay(false)}>Cancel</Button>
-                        <Button type="submit" size="sm">Save day</Button>
+                        <Button type="button" size="sm" onClick={() => setEditingDay(false)} className="bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground">Cancel</Button>
+                        <Button type="submit" size="sm" className="bg-amber-400 text-black hover:bg-amber-300">Save day</Button>
                       </div>
                     </form>
                   ) : null
@@ -1124,7 +1158,7 @@ export function V0ItineraryShell({
                         ) : null}
                         {isEditing && activeDay && index === 0 && normalizedAddingActivityAt !== 0 ? (
                           <ActivityInsertionSlot
-                            label="Add stop"
+                            label="Before first stop"
                             disabled={!canAddActivity}
                             onClick={() => setAddingActivityAt(0)}
                           />
@@ -1150,29 +1184,15 @@ export function V0ItineraryShell({
                           saveNotes={saveActivityNotesOptimistically}
                         >
                           {index < activities.length - 1 ? (
-                            <>
+                            normalizedAddingActivityAt !== index + 1 ? (
                               <WalkingConnector
                                 mode={getTransferMode(activity, activities[index + 1], getTransferEstimate(activity, activities[index + 1], activeDay?.transfer_estimates))}
                                 minutes={getTransferMinutes(activity, activities[index + 1], activeDay?.transfer_estimates)}
+                                canInsert={Boolean(isEditing && activeDay && normalizedAddingActivityAt !== index + 1)}
+                                disabled={!canAddActivity}
+                                onInsert={() => setAddingActivityAt(index + 1)}
                               />
-                              {isEditing && activeDay && normalizedAddingActivityAt === index + 1 ? (
-                                <ActivityCreator
-                                  itineraryId={itinerary.id}
-                                  dayId={activeDay.id}
-                                  destination={displayDestination}
-                                  insertPosition={index + 1}
-                                  emptyDay={false}
-                                  onClose={() => setAddingActivityAt(null)}
-                                  addActivity={addActivityOptimistically}
-                                />
-                              ) : isEditing && activeDay ? (
-                                <ActivityInsertionSlot
-                                  label="Add stop"
-                                  disabled={!canAddActivity}
-                                  onClick={() => setAddingActivityAt(index + 1)}
-                                />
-                              ) : null}
-                            </>
+                            ) : null
                           ) : null}
                         </SortableActivityBlock>
                       </Fragment>
@@ -1210,7 +1230,7 @@ export function V0ItineraryShell({
                       ) : null}
                       {normalizedAddingActivityAt !== activities.length ? (
                         <ActivityInsertionSlot
-                          label="Add stop"
+                          label="After last stop"
                           disabled={!canAddActivity}
                           onClick={() => setAddingActivityAt(activities.length)}
                         />
@@ -1775,6 +1795,7 @@ function StopNotesSection({
   const noteTextClass = surface === "map" ? "text-white/62" : "text-muted-foreground";
   const panelClass = surface === "map" ? "bg-white/5" : "bg-secondary/35";
   const buttonTone = surface === "map" ? "text-white/65 hover:bg-white/10 hover:text-white" : "text-muted-foreground hover:bg-secondary hover:text-foreground";
+  const editButtonTone = surface === "map" ? "text-amber-200/85 hover:bg-amber-400/10 hover:text-amber-100" : "text-muted-foreground hover:bg-amber-400/10 hover:text-amber-200";
   const editable = canEdit && Boolean(saveNotes);
   const remainingCharacters = STOP_NOTES_MAX_LENGTH - draftNotes.length;
 
@@ -1808,7 +1829,7 @@ function StopNotesSection({
                   setDraftNotes(activity.notes ?? "");
                   setIsEditing(true);
                 }}
-                className={cn("inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors", buttonTone)}
+                className={cn("inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors", editButtonTone)}
               >
                 <Pencil className="h-3 w-3" />
                 {activity.notes ? "Edit" : "Add"}
@@ -1859,7 +1880,7 @@ function StopNotesSection({
             <X className="h-3 w-3" />
             Cancel
           </button>
-          <button type="submit" className="inline-flex items-center gap-1 rounded-md bg-primary px-2 py-1 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90">
+          <button type="submit" className="inline-flex items-center gap-1 rounded-md bg-amber-400 px-2 py-1 text-xs font-semibold text-black transition-colors hover:bg-amber-300">
             <Check className="h-3 w-3" />
             Save
           </button>
@@ -1873,7 +1894,7 @@ function StopNotesSection({
         maxLength={STOP_NOTES_MAX_LENGTH}
         rows={3}
         className={cn(
-          "max-h-28 w-full resize-none overflow-y-auto rounded-xl border p-3 text-sm leading-6 outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/25",
+          "max-h-28 w-full resize-none overflow-y-auto rounded-xl border p-3 text-sm leading-6 outline-none transition-colors focus:border-amber-400 focus:ring-2 focus:ring-amber-400/25",
           surface === "map" ? "border-white/10 bg-white/5 text-white placeholder:text-white/35" : "border-border bg-background text-foreground placeholder:text-muted-foreground",
         )}
         placeholder="Notes"
@@ -2026,7 +2047,7 @@ function PoiDetailsCard({
               <input type="hidden" name="itineraryId" value={itineraryId} />
               <input type="hidden" name="dayId" value={activeDay?.id ?? ""} />
               <input type="hidden" name="googlePlaceId" value={displayDetails.placeId} />
-              <Button type="submit" disabled={!activeDay || activeDayIsFull || isAdding} className="h-11 w-full rounded-xl bg-primary text-primary-foreground hover:bg-primary/90">
+              <Button type="submit" disabled={!activeDay || activeDayIsFull || isAdding} className="h-11 w-full rounded-xl bg-amber-400 text-black hover:bg-amber-300">
                 {activeDayIsFull ? "Day is full" : isAdding ? "Adding..." : "Add to trip"}
               </Button>
             </form>
@@ -2036,11 +2057,11 @@ function PoiDetailsCard({
                 <input type="hidden" name="itineraryId" value={itineraryId} />
                 <input type="hidden" name="dayId" value={activeDay?.id ?? ""} />
                 <input type="hidden" name="googlePlaceId" value={displayDetails.placeId} />
-                <Button type="submit" disabled={!activeDay || activeDayIsFull || allDaysFull || isAdding} className="h-11 w-full rounded-l-xl rounded-r-none bg-primary text-primary-foreground hover:bg-primary/90">
+                <Button type="submit" disabled={!activeDay || activeDayIsFull || allDaysFull || isAdding} className="h-11 w-full rounded-l-xl rounded-r-none bg-amber-400 text-black hover:bg-amber-300">
                   {allDaysFull ? "All days are full" : activeDayIsFull ? "Current day full" : isAdding ? "Adding..." : "Add to trip"}
                 </Button>
               </form>
-              <button type="button" disabled={allDaysFull} onClick={() => setIsDayMenuOpen((current) => !current)} className="flex h-11 w-12 items-center justify-center rounded-r-xl border-l border-white/20 bg-primary text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50" aria-label="Choose day">
+              <button type="button" disabled={allDaysFull} onClick={() => setIsDayMenuOpen((current) => !current)} className="flex h-11 w-12 items-center justify-center rounded-r-xl border-l border-black/15 bg-amber-400 text-black transition-colors hover:bg-amber-300 disabled:cursor-not-allowed disabled:opacity-50" aria-label="Choose day">
                 <ChevronRight className={cn("h-4 w-4 transition-transform", isDayMenuOpen ? "rotate-90" : null)} />
               </button>
               {isDayMenuOpen ? (
@@ -2053,7 +2074,7 @@ function PoiDetailsCard({
                         <input type="hidden" name="itineraryId" value={itineraryId} />
                         <input type="hidden" name="dayId" value={day.id} />
                         <input type="hidden" name="googlePlaceId" value={displayDetails.placeId} />
-                        <button type="submit" disabled={isFull || isAdding} className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-secondary disabled:cursor-not-allowed disabled:opacity-45">
+                        <button type="submit" disabled={isFull || isAdding} className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors hover:bg-amber-400/10 hover:text-amber-100 disabled:cursor-not-allowed disabled:opacity-45">
                           <span>
                             <span className="block font-medium">Day {day.day_number}</span>
                             <span className="block text-xs text-muted-foreground">{formatDayTabMeta(day, stats)}</span>
@@ -2075,33 +2096,83 @@ function PoiDetailsCard({
 
 function ActivityInsertionSlot({ label, disabled, onClick }: { label: string; disabled: boolean; onClick: () => void }) {
   return (
-    <div className="pl-11">
-      <button
-        type="button"
-        disabled={disabled}
-        onClick={onClick}
-        className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-amber-500/25 bg-amber-500/5 py-3 text-sm font-semibold text-amber-200 transition-colors hover:border-amber-500/50 hover:bg-amber-500/10 disabled:cursor-not-allowed disabled:opacity-45"
-      >
-        <Plus className="h-4 w-4" />
-        {disabled ? "Day full" : label}
-      </button>
+    <div className="group/edge relative mt-2 grid min-h-10 items-center py-1 pl-11 transition-all duration-200 hover:min-h-16 hover:py-2 focus-within:min-h-16 focus-within:py-2">
+      <div className="absolute left-[17px] top-0 z-10 h-full w-1 bg-background" aria-hidden="true" />
+      <div className="relative min-h-8 transition-all duration-200 group-hover/edge:min-h-12 group-focus-within/edge:min-h-12">
+        <div className="absolute inset-0 flex items-center gap-2 text-[11px] font-medium text-amber-200/80 transition-all duration-200 group-hover/edge:scale-95 group-hover/edge:opacity-0 group-focus-within/edge:scale-95 group-focus-within/edge:opacity-0">
+          <span className="h-px flex-1 border-t border-dashed border-amber-400/20" aria-hidden="true" />
+          <span className="shrink-0 rounded-full border border-amber-400/25 bg-amber-400/[0.06] px-2.5 py-1">
+            {label}
+          </span>
+          <span className="h-px flex-1 border-t border-dashed border-amber-400/20" aria-hidden="true" />
+        </div>
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={onClick}
+          className="absolute inset-0 flex min-h-12 scale-[0.97] items-center justify-center gap-2 rounded-xl border border-dashed border-amber-400/35 bg-amber-400/[0.07] px-3 py-2 text-sm font-semibold text-amber-200 opacity-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-all duration-200 hover:border-amber-400/60 hover:bg-amber-400/10 focus-visible:border-amber-400/60 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/25 group-hover/edge:scale-100 group-hover/edge:opacity-100 group-focus-within/edge:scale-100 group-focus-within/edge:opacity-100 disabled:cursor-not-allowed disabled:border-border disabled:bg-secondary/30 disabled:text-muted-foreground"
+        >
+          <Plus className="h-4 w-4" />
+          {disabled ? "Day full" : "Add stop here"}
+        </button>
+      </div>
     </div>
   );
 }
 
-function WalkingConnector({ mode, minutes }: { mode: ActivityTransferEstimate["travel_mode"] | null; minutes: number | null }) {
+function WalkingConnector({
+  mode,
+  minutes,
+  canInsert = false,
+  disabled = false,
+  onInsert,
+}: {
+  mode: ActivityTransferEstimate["travel_mode"] | null;
+  minutes: number | null;
+  canInsert?: boolean;
+  disabled?: boolean;
+  onInsert?: () => void;
+}) {
   const modeLabel = mode === "transit" ? "by transit" : mode === "driving" ? "drive" : "walk";
 
+  const isInsertable = Boolean(canInsert && onInsert);
+
   return (
-    <div className="relative ml-[18px] flex min-h-9 items-center pl-8 pr-1">
-      <div className="absolute left-0 top-0 h-full w-px bg-border" aria-hidden="true" />
-      <div className="flex w-full items-center gap-2 text-[11px] font-medium text-muted-foreground">
-        <span className="h-px flex-1 border-t border-dashed border-border" aria-hidden="true" />
-        <span className="shrink-0 rounded-full border border-border bg-background px-2.5 py-1">
-          {minutes ? `Approx ${minutes} min ${modeLabel}` : "Travel time unavailable"}
-        </span>
-        <span className="h-px flex-1 border-t border-dashed border-border" aria-hidden="true" />
-      </div>
+    <div
+      className={cn(
+        "relative mt-2 grid min-h-12 items-center py-1 pl-11 transition-all duration-200",
+        isInsertable ? "group/connector hover:min-h-16 hover:py-2 focus-within:min-h-16 focus-within:py-2" : null,
+      )}
+    >
+      <div className="absolute left-[18px] top-0 h-full w-px bg-border" aria-hidden="true" />
+      {isInsertable ? (
+        <div className="relative min-h-10 transition-all duration-200 group-hover/connector:min-h-12 group-focus-within/connector:min-h-12">
+          <div className="absolute inset-0 flex items-center gap-2 text-[11px] font-medium text-muted-foreground transition-all duration-200 group-hover/connector:scale-95 group-hover/connector:opacity-0 group-focus-within/connector:scale-95 group-focus-within/connector:opacity-0">
+            <span className="h-px flex-1 border-t border-dashed border-border" aria-hidden="true" />
+            <span className="shrink-0 rounded-full border border-border bg-background px-2.5 py-1">
+              {minutes ? `Approx ${minutes} min ${modeLabel}` : "Travel time unavailable"}
+            </span>
+            <span className="h-px flex-1 border-t border-dashed border-border" aria-hidden="true" />
+          </div>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={onInsert}
+            className="absolute inset-0 flex min-h-12 scale-[0.97] items-center justify-center gap-2 rounded-xl border border-dashed border-amber-400/35 bg-amber-400/[0.07] px-3 py-2 text-sm font-semibold text-amber-200 opacity-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-all duration-200 hover:border-amber-400/60 hover:bg-amber-400/10 focus-visible:border-amber-400/60 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/25 group-hover/connector:scale-100 group-hover/connector:opacity-100 group-focus-within/connector:scale-100 group-focus-within/connector:opacity-100 disabled:cursor-not-allowed disabled:border-border disabled:bg-secondary/30 disabled:text-muted-foreground"
+          >
+            <Plus className="h-4 w-4" />
+            {disabled ? "Day full" : "Add stop here"}
+          </button>
+        </div>
+      ) : (
+        <div className="flex w-full items-center gap-2 text-[11px] font-medium text-muted-foreground">
+          <span className="h-px flex-1 border-t border-dashed border-border" aria-hidden="true" />
+          <span className="shrink-0 rounded-full border border-border bg-background px-2.5 py-1">
+            {minutes ? `Approx ${minutes} min ${modeLabel}` : "Travel time unavailable"}
+          </span>
+          <span className="h-px flex-1 border-t border-dashed border-border" aria-hidden="true" />
+        </div>
+      )}
     </div>
   );
 }
@@ -2258,9 +2329,7 @@ function ActivityTimelineCard({
           "overflow-hidden",
           isSelected
             ? "border-primary bg-card shadow-xl shadow-primary/10 ring-1 ring-primary/30"
-            : isEditing
-              ? "border-border hover:border-amber-500/40 hover:bg-card"
-              : "border-border hover:border-primary/40 hover:bg-card",
+            : "border-border hover:border-primary/40 hover:bg-card",
         )}
         aria-pressed={isSelected}
       >
@@ -3194,14 +3263,14 @@ function Field({ label, children, required = false }: { label: string; children:
     <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
       <span>
         {label}
-        {required ? <span className="ml-1 text-primary" aria-label="required">*</span> : null}
+        {required ? <span className="ml-1 text-amber-300" aria-label="required">*</span> : null}
       </span>
       {children}
     </label>
   );
 }
 
-const inputClassName = "rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary";
+const inputClassName = "rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-amber-400";
 
 type ActivityPlaceSuggestion = {
   id: string;
@@ -3398,9 +3467,9 @@ function ActivityPlaceAutocomplete({ activity, destination, required }: { activi
                 aria-selected={activeIndex === index}
                 onMouseEnter={() => setActiveIndex(index)}
                 onClick={() => selectSuggestion(suggestion)}
-                className={cn("flex w-full items-start gap-3 px-3 py-3 text-left transition-colors", activeIndex === index ? "bg-primary/10 text-foreground" : "hover:bg-secondary")}
+                className={cn("flex w-full items-start gap-3 px-3 py-3 text-left transition-colors", activeIndex === index ? "bg-amber-400/10 text-foreground" : "hover:bg-secondary")}
               >
-                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium text-foreground">{suggestion.label}</span>
                   {suggestion.secondaryText ? <span className="block truncate text-xs text-muted-foreground">{suggestion.secondaryText}</span> : null}
@@ -3436,8 +3505,8 @@ function ActivityCreator({
     <form
       action={(formData) => addActivity(formData, onClose)}
       className={cn(
-        "grid gap-3 rounded-2xl border border-amber-500/25 bg-amber-500/[0.03] p-4",
-        emptyDay ? "w-full" : "ml-11 max-w-[calc(100%-2.75rem)]",
+        "grid gap-3 rounded-2xl border border-amber-400/25 bg-amber-400/[0.04] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]",
+        emptyDay ? "w-full" : "!my-4 ml-11 w-[calc(100%-2.75rem)] max-w-none",
       )}
     >
       <input type="hidden" name="itineraryId" value={itineraryId} />
@@ -3445,8 +3514,8 @@ function ActivityCreator({
       <input type="hidden" name="insertPosition" value={insertPosition} />
       <ActivityFields destination={destination} />
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={onClose}>Cancel</Button>
-        <Button type="submit" size="sm">Add place</Button>
+        <Button type="button" size="sm" onClick={onClose} className="bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground">Cancel</Button>
+        <Button type="submit" size="sm" className="bg-amber-400 text-black hover:bg-amber-300">Add stop</Button>
       </div>
     </form>
   );
