@@ -10,7 +10,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 type OwnerItineraryPageProps = {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ edit?: string }>;
+  searchParams: Promise<{ edit?: string; generated?: string }>;
 };
 
 export const dynamic = "force-dynamic";
@@ -23,7 +23,7 @@ export const metadata: Metadata = {
 
 export default async function OwnerItineraryPage({ params, searchParams }: OwnerItineraryPageProps) {
   const { id } = await params;
-  const { edit } = await searchParams;
+  const { edit, generated } = await searchParams;
   const supabase = await createSupabaseServerClient();
   const {
     data: { user },
@@ -53,7 +53,9 @@ export default async function OwnerItineraryPage({ params, searchParams }: Owner
       itinerary={itinerary}
       readonly={!access.canEditContent}
       access={access}
+      userId={user.id}
       initialEditMode={edit === "1"}
+      showGenerationFeedback={generated === "1"}
       accountProfile={profile ? { ...profile, email: user.email } : { email: user.email }}
       billing={{
         entitlementKind: entitlement.kind,

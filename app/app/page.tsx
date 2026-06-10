@@ -160,6 +160,7 @@ export default async function DashboardPage({ searchParams }: DashboardPageProps
   return (
     <V0AppShell
       trips={trips}
+      userId={user.id}
       profile={profile ? { ...profile, email: user.email } : { email: user.email }}
       initialTab={resolvedSearchParams.tab === "create" ? "create" : "trips"}
       maxDaysPerTrip={entitlement.limits.maxDaysPerTrip}

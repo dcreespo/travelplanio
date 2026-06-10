@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowRight, Camera, Clock, Coffee, MapPin, Route, Sparkles, Utensils } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { analyticsEvents, trackEvent } from "@/lib/analytics/client";
 
 export function Hero() {
   return (
@@ -35,13 +36,13 @@ export function Hero() {
 
         <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
           <Button asChild size="lg" className="btn-bounce bg-primary px-8 py-6 text-base text-primary-foreground transition-all duration-300 hover:bg-primary/90 hover:shadow-xl hover:shadow-primary/25 group">
-            <Link href="/new">
+            <Link href="/new" onClick={() => trackEvent(analyticsEvents.ctaStartPlanningClicked, { surface: "landing_hero", cta: "start_planning_free" })}>
               Start Planning Free
               <ArrowRight className="ml-2 h-5 w-5 transition-transform duration-300 group-hover:translate-x-1" />
             </Link>
           </Button>
           <Button asChild variant="outline" size="lg" className="border-border px-8 py-6 text-base text-foreground transition-all duration-300 hover:border-primary/50 hover:bg-secondary group">
-            <Link href="/demo/rome">
+            <Link href="/demo/rome" onClick={() => trackEvent(analyticsEvents.viewExampleItineraryClicked, { surface: "landing_hero", cta: "view_example_trip" })}>
               <Route className="mr-2 h-4 w-4 transition-transform duration-300 group-hover:scale-110" />
               View example trip
             </Link>

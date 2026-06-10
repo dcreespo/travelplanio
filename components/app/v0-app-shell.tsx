@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useActionState, useMemo, useOptimistic, useState } from "react";
+import { useActionState, useEffect, useMemo, useOptimistic, useState } from "react";
 import {
   Calendar,
   ChevronRight,
@@ -24,12 +24,14 @@ import {
 import { DatePickerField } from "@/components/app/date-picker-field";
 import { DestinationAutocomplete, type SelectedDestination } from "@/components/app/destination-autocomplete";
 import { GenerationOverlay } from "@/components/app/generation-overlay";
+import { AnalyticsIdentify } from "@/app/providers";
 import { CollaborationModal } from "@/components/itinerary/v0-itinerary-shell";
 import { AccountControls } from "@/components/navigation/account-controls";
 import { PhotoAttribution, PlaceImage } from "@/components/travel/place-image";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { startProCheckoutAction, startTripPassCheckoutAction } from "@/lib/billing/actions";
+import { analyticsEvents, trackEvent } from "@/lib/analytics/client";
 import { getMaxInclusiveEndDate, getRequestedItineraryDayCount } from "@/lib/itinerary/dates";
 import { createBlankItineraryAction, generateItineraryAction, type GenerateItineraryState } from "@/lib/itinerary/actions";
 import { deleteItineraryAction, toggleItineraryFavoriteAction } from "@/lib/itinerary/mutations";
@@ -75,6 +77,7 @@ type OptimisticTripAction = { type: "favorite"; itineraryId: string; isFavorite:
 
 export function V0AppShell({
   trips,
+  userId,
   profile,
   initialTab = "trips",
   maxDaysPerTrip = 3,
@@ -84,6 +87,7 @@ export function V0AppShell({
   aiTripGenerationQuota,
 }: {
   trips: TripCardView[];
+  userId?: string | null;
   profile: ProfileView | null;
   initialTab?: TabType;
   maxDaysPerTrip?: number;
@@ -143,6 +147,12 @@ export function V0AppShell({
   const today = new Date().toISOString().split("T")[0];
   const maxEndDate = startDate ? getMaxInclusiveEndDate(startDate, maxDaysPerTrip) : undefined;
 
+  useEffect(() => {
+    if (activeTab === "create") {
+      trackEvent(analyticsEvents.newTripPageViewed, { surface: "dashboard_create" });
+    }
+  }, [activeTab]);
+
   function handleEndDateChange(val: string) {
     if (val && maxEndDate && val > maxEndDate) {
       setEndDate(maxEndDate);
@@ -154,6 +164,7 @@ export function V0AppShell({
 
   return (
     <div className="min-h-screen bg-background">
+      <AnalyticsIdentify userId={userId} properties={{ surface: "dashboard" }} />
       {isGenerating ? <GenerationOverlay destination={selectedDestination?.label ?? destination} /> : null}
       <header className="sticky top-0 z-50 border-b border-border bg-background/95 backdrop-blur-md">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -438,6 +449,12 @@ export function V0AppShell({
                   return;
                 }
 
+                trackEvent(analyticsEvents.generateAiItineraryClicked, {
+                  surface: "dashboard_create",
+                  day_count: dayCount,
+                  has_dates: Boolean(startDate || endDate),
+                });
+
                 if (aiTripGenerationQuota && !aiTripGenerationQuota.allowed) {
                   event.preventDefault();
                   setLocalPaywallReason("ai_trip_generation_limit");
@@ -466,6 +483,13 @@ export function V0AppShell({
                     onSelectedDestinationChange={(nextDestination) => {
                       setSelectedDestination(nextDestination);
                       if (nextDestination) setShowDestinationError(false);
+                      if (nextDestination) {
+                        trackEvent(analyticsEvents.destinationSelected, {
+                          surface: "dashboard_create",
+                          has_dates: Boolean(startDate || endDate),
+                          day_count: dayCount,
+                        });
+                      }
                     }}
                     invalid={showDestinationError}
                     required
@@ -575,6 +599,10 @@ export function V0AppShell({
 }
 
 function DashboardTripPassPaywallModal({ itineraryId, onClose }: { itineraryId: string; onClose: () => void }) {
+  useEffect(() => {
+    trackEvent(analyticsEvents.paywallViewed, { surface: "dashboard_collaboration", context: "collaboration" });
+  }, []);
+
   return (
     <div className="fixed inset-0 z-[120] grid place-items-center bg-background/70 p-4 backdrop-blur-sm" role="dialog" aria-modal="true" aria-label="Unlock collaboration">
       <button type="button" className="absolute inset-0 cursor-default" onClick={onClose} aria-label="Close upgrade options" />
@@ -640,6 +668,10 @@ function PremiumPaywallModal({
   isPro: boolean;
   onClose: () => void;
 }) {
+  useEffect(() => {
+    trackEvent(analyticsEvents.paywallViewed, { surface: "dashboard_create", context: reason, is_pro: isPro });
+  }, [isPro, reason]);
+
   const copy: Record<NonNullable<GenerateItineraryState["paywallReason"]>, { title: string; body: string }> = isPro
     ? {
         ai_trip_generation_limit: {

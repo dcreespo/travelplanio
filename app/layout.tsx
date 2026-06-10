@@ -5,6 +5,7 @@ import { Analytics } from "@vercel/analytics/next";
 import { AuthModal } from "@/components/auth/auth-modal";
 import { getAppUrl } from "@/lib/env";
 import { DEFAULT_OG_IMAGE, SITE_DESCRIPTION, SITE_NAME, SITE_OG_IMAGE, SITE_TITLE } from "@/lib/seo";
+import { PostHogProvider } from "./providers";
 
 import "./globals.css";
 
@@ -53,9 +54,11 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     <html lang="en">
       <body className={`${geistSans.variable} ${geistMono.variable}`}>
-        {children}
-        <AuthModal />
-        <Analytics />
+        <PostHogProvider>
+          {children}
+          <AuthModal />
+          <Analytics />
+        </PostHogProvider>
       </body>
     </html>
   );

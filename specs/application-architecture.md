@@ -21,6 +21,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Use Stripe-hosted Customer Portal for payment methods, invoices, cancellation, and subscription management.
 - Use webhook-backed local billing state for entitlements.
 - Use Vercel Web Analytics from the root layout to collect privacy-friendly page-view analytics on deployed Vercel environments.
+- Use PostHog EU analytics with `NEXT_PUBLIC_POSTHOG_KEY` and `NEXT_PUBLIC_POSTHOG_HOST`, a local `/ingest` rewrite, wrapper-based event capture, production-only client capture that excludes localhost and Vercel preview hosts, anonymous pre-login tracking, authenticated identification by user ID only, and structured post-generation usefulness feedback.
 - Use Places API New from server-side code for destination autocomplete, selected-place validation, manual activity place validation, place search, POI discovery, photo metadata, and enrichment.
 - Use Google Maps JavaScript API client-side for interactive itinerary map rendering.
 - Route server-side Google Places and Place Photos calls through a single Google gateway that owns field masks, SKU labels, structured logging, request dedupe, rate limits, and kill-switch checks.
@@ -42,6 +43,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Content mutating actions verify owner or editor collaborator access through Supabase and RLS.
 - Premium actions verify plan entitlement and usage limits server-side.
 - Stripe secret keys and webhook secrets are never exposed to client code.
+- Analytics events do not include sensitive destination text, prompts, provider payloads, full addresses, payment details, raw AI output, free-text feedback, localhost traffic, or Vercel preview traffic.
 - Owner-only actions such as trip deletion, collaborator management, and billing/entitlement management require itinerary ownership.
 
 ## Main Routes and Pages
@@ -125,6 +127,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Server prefers Google provider-derived place categories when available and uses AI categories only as fallback/editorial labels.
 - Server stores itinerary, days, activities, and generation metadata in Supabase.
 - Client renders the saved itinerary from database data, not raw AI output.
+- After successful AI generation, the owner itinerary view may ask for one-click structured usefulness feedback and capture only the rating plus safe aggregate trip context in PostHog.
 - Image fields in the v0 UI render Google Places Photos when activity photo metadata is available, with local default travel imagery as fallback.
 - Owner actions update itinerary title, day metadata, activity ordering, day counts, activity counts, and stop notes through server actions with ownership checks. Activity add actions validate selected Google Places IDs server-side with minimal details and persist place IDs, addresses, coordinates, provider payloads, and photo metadata when available. Rich Google details are fetched only for explicit detail-card interactions when enabled. Activity details are provider-backed and are not manually edited in the first version.
 - Owner and editor collaborator actions update itinerary title, day metadata, activity ordering, day counts, activity counts, and stop notes through server actions with role-aware access checks. Owner-only actions keep ownership checks.

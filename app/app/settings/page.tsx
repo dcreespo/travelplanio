@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, BarChart3, Calendar, CheckCircle2, CreditCard, KeyRound, Lock, Mail, ShieldCheck, Sparkles, UserCircle, Zap } from "lucide-react";
 import { redirect } from "next/navigation";
 
+import { AnalyticsIdentify } from "@/app/providers";
 import { PasswordResetRequestForm } from "@/components/auth/password-reset-form";
 import { ProfileForm } from "@/components/auth/profile-form";
 import { AccountControls } from "@/components/navigation/account-controls";
@@ -60,6 +61,7 @@ export default async function AccountSettingsPage({ searchParams }: SettingsPage
 
   return (
     <main className="min-h-screen overflow-x-hidden bg-background px-3 py-5 text-foreground sm:px-6 sm:py-6 lg:px-8">
+      <AnalyticsIdentify userId={user.id} properties={{ surface: "account_settings" }} />
       <div className="mx-auto w-full max-w-6xl min-w-0">
         <div className="mb-6 flex min-w-0 items-center justify-between gap-3 sm:mb-8 sm:gap-4">
           <Button asChild variant="ghost" size="sm" className="text-muted-foreground hover:text-foreground">

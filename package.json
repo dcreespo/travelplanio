@@ -22,6 +22,7 @@
     "clsx": "latest",
     "lucide-react": "latest",
     "next": "latest",
+    "posthog-js": "^1.384.0",
     "react": "latest",
     "react-dom": "latest",
     "stripe": "^22.1.1",

@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import type { Route } from "next";
 import { z } from "zod";
 
+import { analyticsEvents, trackServerEvent } from "@/lib/analytics/server";
 import { getOrCreateStripeCustomer } from "@/lib/billing/customers";
 import { hasActivePro, hasTripPass } from "@/lib/billing/entitlements";
 import { getStripe, getStripePriceId } from "@/lib/billing/stripe";
@@ -70,6 +71,14 @@ export async function startProCheckoutAction(formData: FormData) {
     throw new Error("Stripe checkout could not be started.");
   }
 
+  await trackServerEvent({
+    event: analyticsEvents.proCheckoutStarted,
+    userId: user.id,
+    properties: {
+      interval: input.interval,
+    },
+  });
+
   redirect(session.url as Route);
 }
 
@@ -121,6 +130,15 @@ export async function startTripPassCheckoutAction(formData: FormData) {
     throw new Error("Stripe checkout could not be started.");
   }
 
+  await trackServerEvent({
+    event: analyticsEvents.tripPassCheckoutStarted,
+    userId: user.id,
+    properties: {
+      source: "existing_itinerary",
+      has_itinerary: true,
+    },
+  });
+
   redirect(session.url as Route);
 }
 
@@ -143,6 +161,11 @@ export async function openBillingPortalAction() {
   const session = await getStripe().billingPortal.sessions.create({
     customer: billing.stripe_customer_id as string,
     return_url: absoluteUrl("/app/settings?section=subscription"),
+  });
+
+  await trackServerEvent({
+    event: analyticsEvents.billingPortalOpened,
+    userId: user.id,
   });
 
   redirect(session.url as Route);

@@ -8,6 +8,7 @@ import { DatePickerField } from "@/components/app/date-picker-field";
 import { DestinationAutocomplete, type SelectedDestination } from "@/components/app/destination-autocomplete";
 import { openAuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
+import { analyticsEvents, trackEvent } from "@/lib/analytics/client";
 import { getMaxInclusiveEndDate, getRequestedItineraryDayCount } from "@/lib/itinerary/dates";
 
 export function GuestCreateShell({
@@ -40,6 +41,13 @@ export function GuestCreateShell({
       setShowDestinationError(true);
       return;
     }
+
+    trackEvent(analyticsEvents.generateAiItineraryClicked, {
+      surface: "public_new",
+      day_count: dayCount,
+      has_dates: Boolean(startDate || endDate),
+      auth_state: "anonymous",
+    });
 
     openAuthModal("signup", {
       destination: selectedDestination.description,
@@ -79,6 +87,14 @@ export function GuestCreateShell({
                 onSelectedDestinationChange={(nextDestination) => {
                   setSelectedDestination(nextDestination);
                   if (nextDestination) setShowDestinationError(false);
+                  if (nextDestination) {
+                    trackEvent(analyticsEvents.destinationSelected, {
+                      surface: "public_new",
+                      has_dates: Boolean(startDate || endDate),
+                      day_count: dayCount,
+                      auth_state: "anonymous",
+                    });
+                  }
                 }}
                 invalid={showDestinationError}
                 required
