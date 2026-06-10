@@ -6,6 +6,7 @@ import type { Route } from "next";
 import { Check, Minus, Sparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { analyticsEvents, trackEvent } from "@/lib/analytics/client";
 
 const pricingCtaHref = "/new" as Route;
 
@@ -141,7 +142,15 @@ export function Pricing() {
               </ul>
 
               <Button asChild className={`btn-bounce w-full transition-all duration-300 ${plan.emphasis === "primary" ? "bg-primary text-primary-foreground hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/25" : "border border-primary/35 bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground hover:shadow-lg hover:shadow-primary/15"}`} size="lg">
-                <Link href={plan.href} aria-label={`${plan.cta} with ${plan.name}`}>
+                <Link
+                  href={plan.href}
+                  aria-label={`${plan.cta} with ${plan.name}`}
+                  onClick={() => {
+                    if (plan.name === "Free") {
+                      trackEvent(analyticsEvents.ctaStartPlanningClicked, { surface: "landing_pricing", cta: "free_plan" });
+                    }
+                  }}
+                >
                   {plan.cta}
                 </Link>
               </Button>

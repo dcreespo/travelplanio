@@ -27,6 +27,8 @@ import {
   Sparkles,
   Star,
   Timer,
+  ThumbsDown,
+  ThumbsUp,
   Trash2,
   UserPlus,
   Users,
@@ -36,9 +38,11 @@ import {
 import { ItineraryMap, isValidMapPoint } from "@/components/itinerary/itinerary-map";
 import type { MapPoi, MapPoint } from "@/components/itinerary/map-types";
 import type { ItineraryAccessView, ItineraryActivity, ItineraryBillingView, ItineraryDay, ItineraryViewModel } from "@/components/itinerary/types";
+import { AnalyticsIdentify } from "@/app/providers";
 import { AccountControls } from "@/components/navigation/account-controls";
 import { PhotoAttribution, PlaceImage } from "@/components/travel/place-image";
 import { Button } from "@/components/ui/button";
+import { analyticsEvents, trackEvent } from "@/lib/analytics/client";
 import { startProCheckoutAction, startTripPassCheckoutAction } from "@/lib/billing/actions";
 import { getLimitsForEntitlement } from "@/lib/billing/plans";
 import { formatDestinationLabel } from "@/lib/format/destination";
@@ -276,17 +280,21 @@ export function V0ItineraryShell({
   itinerary,
   readonly = false,
   access,
+  userId,
   accountProfile = null,
   demo = false,
   billing,
+  showGenerationFeedback = false,
 }: {
   itinerary: ItineraryViewModel;
   readonly?: boolean;
   access?: ItineraryAccessView;
+  userId?: string | null;
   initialEditMode?: boolean;
   accountProfile?: AccountProfile;
   demo?: boolean;
   billing?: ItineraryBillingView;
+  showGenerationFeedback?: boolean;
 }) {
   const router = useRouter();
   const sortedDayModels = useMemo(() => sortDays(itinerary.days), [itinerary.days]);
@@ -303,6 +311,7 @@ export function V0ItineraryShell({
   const [shareOpen, setShareOpen] = useState(false);
   const [premiumPromptOpen, setPremiumPromptOpen] = useState(false);
   const [premiumPromptContext, setPremiumPromptContext] = useState<PremiumPromptContext>("generic");
+  const [generationFeedbackVisible, setGenerationFeedbackVisible] = useState(showGenerationFeedback && !readonly && !demo);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editingTripTitle, setEditingTripTitle] = useState(false);
   const [draftTripTitle, setDraftTripTitle] = useState(itinerary.title);
@@ -335,6 +344,52 @@ export function V0ItineraryShell({
   const pendingActiveDayNumberRef = useRef<number | null>(null);
   const [dayTabsOverflow, setDayTabsOverflow] = useState(false);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
+  const itineraryOpenedTrackedRef = useRef(false);
+  const generatedFeedbackContext = useMemo(
+    () => ({
+      dayCount: sortedDayModels.length,
+      stopCount: sortedDayModels.reduce((total, day) => total + day.activities.length, 0),
+      entitlement: billing?.entitlementKind ?? "unknown",
+    }),
+    [billing?.entitlementKind, sortedDayModels],
+  );
+
+  useEffect(() => {
+    if (itineraryOpenedTrackedRef.current) return;
+    itineraryOpenedTrackedRef.current = true;
+    trackEvent(analyticsEvents.itineraryOpened, {
+      surface: demo ? "demo" : "app_itinerary",
+      access_role: access?.role ?? "unknown",
+      day_count: sortedDayModels.length,
+      stop_count: sortedDayModels.reduce((total, day) => total + day.activities.length, 0),
+      entitlement: billing?.entitlementKind ?? "unknown",
+    });
+  }, [access?.role, billing?.entitlementKind, demo, sortedDayModels]);
+
+  function clearGeneratedSearchParam() {
+    if (typeof window === "undefined") return;
+
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("generated")) return;
+    url.searchParams.delete("generated");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  }
+
+  function dismissGenerationFeedback() {
+    setGenerationFeedbackVisible(false);
+    clearGeneratedSearchParam();
+  }
+
+  function submitGenerationFeedback(rating: "positive" | "negative") {
+    trackEvent(analyticsEvents.aiGenerationFeedbackSubmitted, {
+      rating,
+      surface: "itinerary_workspace",
+      day_count: generatedFeedbackContext.dayCount,
+      stop_count: generatedFeedbackContext.stopCount,
+      entitlement: generatedFeedbackContext.entitlement,
+    });
+    dismissGenerationFeedback();
+  }
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -749,6 +804,7 @@ export function V0ItineraryShell({
 
   return (
     <div className="min-h-screen bg-background text-foreground [--edit-banner-height:0px]">
+      <AnalyticsIdentify userId={userId} properties={{ surface: "itinerary_workspace" }} />
       <div className="grid min-h-[calc(100dvh-var(--edit-banner-height))] w-full min-w-0 overflow-x-hidden bg-background lg:h-[calc(100dvh-var(--edit-banner-height))] lg:overflow-hidden lg:grid-cols-[minmax(560px,680px)_1fr]">
         <section className={cn("min-w-0 flex flex-col border-r border-border bg-background lg:h-[calc(100dvh-var(--edit-banner-height))] lg:min-h-0 lg:overflow-hidden", mobileView === "map" ? "min-h-0" : "min-h-[calc(100dvh-var(--edit-banner-height))]")}>
           <div className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur-xl">
@@ -854,7 +910,13 @@ export function V0ItineraryShell({
               </div>
 
               <div>
-                <div className="mb-3 flex items-center gap-2">
+                <div className="mb-3 space-y-2">
+                  {generationFeedbackVisible ? (
+                    <GenerationFeedbackPrompt
+                      onSubmit={submitGenerationFeedback}
+                      onDismiss={dismissGenerationFeedback}
+                    />
+                  ) : null}
                   {billing?.entitlementKind === "trip_pass" ? (
                     <div className="w-full rounded-2xl border border-primary/20 bg-primary/10 px-4 py-3 text-sm font-medium text-primary">
                       This trip is unlocked with Trip Pass.
@@ -1317,6 +1379,34 @@ export function V0ItineraryShell({
   );
 }
 
+function GenerationFeedbackPrompt({
+  onSubmit,
+  onDismiss,
+}: {
+  onSubmit: (rating: "positive" | "negative") => void;
+  onDismiss: () => void;
+}) {
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border border-primary/25 bg-primary/10 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0">
+        <p className="text-sm font-semibold text-foreground">How useful is this itinerary?</p>
+        <p className="text-xs text-muted-foreground">Your answer helps tune the AI generation flow.</p>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <Button type="button" variant="outline" size="icon-sm" onClick={() => onSubmit("positive")} aria-label="This itinerary is useful">
+          <ThumbsUp className="h-4 w-4" />
+        </Button>
+        <Button type="button" variant="outline" size="icon-sm" onClick={() => onSubmit("negative")} aria-label="This itinerary is not useful">
+          <ThumbsDown className="h-4 w-4" />
+        </Button>
+        <Button type="button" variant="ghost" size="icon-sm" onClick={onDismiss} aria-label="Dismiss feedback">
+          <X className="h-4 w-4" />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function ItineraryPremiumModal({
   itineraryId,
   context,
@@ -1328,6 +1418,14 @@ function ItineraryPremiumModal({
   billing?: ItineraryBillingView;
   onClose: () => void;
 }) {
+  useEffect(() => {
+    trackEvent(analyticsEvents.paywallViewed, {
+      surface: "itinerary_workspace",
+      context,
+      entitlement: billing?.entitlementKind ?? "unknown",
+    });
+  }, [billing?.entitlementKind, context]);
+
   if (typeof document === "undefined") return null;
   const entitlementKind = billing?.entitlementKind ?? "free";
   const isAiLimit = context === "ai_trip_generation" || context === "ai_edit";
@@ -2546,6 +2644,11 @@ function AiActionModal({
   async function createPreview(action: string) {
     setError(null);
     setLoadingAction(action);
+    trackEvent(analyticsEvents.aiActionClicked, {
+      surface: "itinerary_ai_modal",
+      action,
+      scope: modal.scope,
+    });
 
     let response: AiEditActionResponse;
     try {
@@ -2591,6 +2694,12 @@ function AiActionModal({
       }
 
       setRun(response.run);
+      trackEvent(analyticsEvents.aiPreviewGenerated, {
+        surface: "itinerary_ai_modal",
+        action: response.run.action,
+        scope: response.run.scope,
+        preview_kind: response.run.payload.kind,
+      });
       if (response.run.payload.kind === "title_suggestions" || response.run.payload.kind === "day_title_description_suggestions") {
         setSelectionId(response.run.payload.suggestions[0]?.id);
       } else if (response.run.payload.kind === "activity_replacement") {
@@ -2620,6 +2729,12 @@ function AiActionModal({
       if (!response.ok) {
         throw new Error(response.error ?? "The AI preview could not be applied.");
       }
+      trackEvent(analyticsEvents.aiPreviewApplied, {
+        surface: "itinerary_ai_modal",
+        action: run.action,
+        scope: run.scope,
+        preview_kind: run.payload.kind,
+      });
       onApplied();
     } catch (applyError) {
       setError(applyError instanceof Error ? applyError.message : "The AI preview could not be applied.");

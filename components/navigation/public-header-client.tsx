@@ -4,9 +4,11 @@ import Link from "next/link";
 import { Menu, X } from "lucide-react";
 import { type MouseEvent, useState } from "react";
 
+import { AnalyticsIdentify } from "@/app/providers";
 import { AuthModalTrigger } from "@/components/auth/auth-modal";
 import { AccountControls } from "@/components/navigation/account-controls";
 import { Button } from "@/components/ui/button";
+import { analyticsEvents, trackEvent } from "@/lib/analytics/client";
 
 type PublicHeaderClientProps = {
   showAnchors?: boolean;
@@ -17,6 +19,7 @@ type PublicHeaderClientProps = {
     email?: string | null;
   } | null;
   isPro?: boolean;
+  userId?: string | null;
 };
 
 const navItems = [
@@ -26,7 +29,7 @@ const navItems = [
   { href: "#faq", label: "FAQ" },
 ];
 
-export function PublicHeaderClient({ showAnchors = false, isAuthenticated, profile, isPro = false }: PublicHeaderClientProps) {
+export function PublicHeaderClient({ showAnchors = false, isAuthenticated, profile, isPro = false, userId = null }: PublicHeaderClientProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const scrollToLandingTop = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!showAnchors) {
@@ -40,6 +43,7 @@ export function PublicHeaderClient({ showAnchors = false, isAuthenticated, profi
 
   return (
     <header className="fixed left-0 right-0 top-0 z-50 border-b border-border bg-background/80 backdrop-blur-md">
+      <AnalyticsIdentify userId={userId} properties={{ surface: "public_header" }} />
       <nav className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div className="flex h-16 items-center justify-between">
           <Link href={showAnchors ? "#top" : "/"} className="group flex items-center gap-2" onClick={scrollToLandingTop}>
@@ -74,7 +78,7 @@ export function PublicHeaderClient({ showAnchors = false, isAuthenticated, profi
                   Log in
                 </AuthModalTrigger>
                 <Button asChild size="sm" className="btn-bounce bg-primary text-primary-foreground transition-all duration-200 hover:bg-primary/90 hover:shadow-lg hover:shadow-primary/25">
-                  <Link href="/new">Get Started</Link>
+                  <Link href="/new" onClick={() => trackEvent(analyticsEvents.ctaStartPlanningClicked, { surface: "public_header", cta: "get_started" })}>Get Started</Link>
                 </Button>
               </>
             )}
@@ -113,7 +117,13 @@ export function PublicHeaderClient({ showAnchors = false, isAuthenticated, profi
                       Log in
                     </AuthModalTrigger>
                     <Button asChild size="sm" className="w-full bg-primary text-primary-foreground">
-                      <Link href="/new" onClick={() => setMobileMenuOpen(false)}>
+                      <Link
+                        href="/new"
+                        onClick={() => {
+                          trackEvent(analyticsEvents.ctaStartPlanningClicked, { surface: "public_header_mobile", cta: "get_started" });
+                          setMobileMenuOpen(false);
+                        }}
+                      >
                         Get Started
                       </Link>
                     </Button>

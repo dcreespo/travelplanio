@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { randomUUID } from "node:crypto";
 
 import { buildItineraryPrompt, itineraryPromptVersion } from "@/lib/ai/itinerary-prompt";
+import { analyticsEvents, trackServerEvent } from "@/lib/analytics/server";
 import { canCreateTrip, canGenerateAiTrip, getTripEntitlement } from "@/lib/billing/entitlements";
 import type { PlanLimits } from "@/lib/billing/plans";
 import { recordUsageEvent } from "@/lib/billing/usage";
@@ -255,6 +256,15 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
 
   try {
     await assertCreationLimits({ userId, dayCount, context, supabase, needsAiGeneration: true });
+    await trackServerEvent({
+      event: analyticsEvents.itineraryGenerationStarted,
+      userId,
+      properties: {
+        day_count: dayCount,
+        has_dates: Boolean(startDate || endDate),
+        entitlement: context.proActive ? "pro" : "free",
+      },
+    });
     generationId = await createGenerationRecord(userId, destination, startDate, endDate, model);
     getRequiredEnv("AI_GATEWAY_API_KEY");
 
@@ -359,6 +369,16 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
       metadata: { source: "initial_generation" },
       supabase,
     });
+    await trackServerEvent({
+      event: analyticsEvents.itineraryGenerationSucceeded,
+      userId,
+      properties: {
+        day_count: enriched.days.length,
+        stop_count: enriched.days.reduce((total, day) => total + day.activities.length, 0),
+        has_dates: Boolean(startDate || endDate),
+        entitlement: context.proActive ? "pro" : "free",
+      },
+    });
 
     return itineraryId;
   } catch (error) {
@@ -373,6 +393,16 @@ export async function createItineraryForUser(userId: string, input: ItineraryGen
     if (generationId) {
       await supabase.from("ai_generations").update({ status: "failed", validation_error: safeDiagnostic(error) }).eq("id", generationId);
     }
+    await trackServerEvent({
+      event: analyticsEvents.itineraryGenerationFailed,
+      userId,
+      properties: {
+        day_count: dayCount,
+        has_dates: Boolean(startDate || endDate),
+        error_type: error instanceof Error ? error.name : typeof error,
+        user_safe_error: error instanceof UserSafeGenerationError,
+      },
+    });
     throw new Error(message);
   }
 }
@@ -471,7 +501,7 @@ export async function generateItineraryAction(_state: GenerateItineraryState, fo
     return { error: message };
   }
 
-  redirect(`/app/itineraries/${createdItineraryId}`);
+  redirect(`/app/itineraries/${createdItineraryId}?generated=1`);
 }
 
 export async function createBlankItineraryAction(_state: GenerateItineraryState, formData: FormData): Promise<GenerateItineraryState> {

@@ -15,7 +15,7 @@ export function PublicHeader({ showAnchors = false }: PublicHeaderProps) {
       } = await supabase.auth.getUser();
 
       if (!user) {
-        return { isAuthenticated: false, profile: null, isPro: false };
+        return { isAuthenticated: false, profile: null, isPro: false, userId: null };
       }
 
       const [{ data: profile }, billing] = await Promise.all([
@@ -23,9 +23,9 @@ export function PublicHeader({ showAnchors = false }: PublicHeaderProps) {
         getUserBillingState(user.id, supabase),
       ]);
 
-      return { isAuthenticated: true, profile: profile ? { ...profile, email: user.email } : { email: user.email }, isPro: billing.plan === "pro" };
+      return { isAuthenticated: true, profile: profile ? { ...profile, email: user.email } : { email: user.email }, isPro: billing.plan === "pro", userId: user.id };
     } catch {
-      return { isAuthenticated: false, profile: null, isPro: false };
+      return { isAuthenticated: false, profile: null, isPro: false, userId: null };
     }
   }
 
@@ -36,9 +36,9 @@ async function PublicHeaderContent({
   showAnchors,
   sessionProfilePromise,
 }: PublicHeaderProps & {
-  sessionProfilePromise: Promise<{ isAuthenticated: boolean; profile: { username?: string | null; display_name?: string | null; email?: string | null } | null; isPro: boolean }>;
+  sessionProfilePromise: Promise<{ isAuthenticated: boolean; profile: { username?: string | null; display_name?: string | null; email?: string | null } | null; isPro: boolean; userId: string | null }>;
 }) {
-  const { isAuthenticated, profile, isPro } = await sessionProfilePromise;
+  const { isAuthenticated, profile, isPro, userId } = await sessionProfilePromise;
 
-  return <PublicHeaderClient showAnchors={showAnchors} isAuthenticated={isAuthenticated} profile={profile} isPro={isPro} />;
+  return <PublicHeaderClient showAnchors={showAnchors} isAuthenticated={isAuthenticated} profile={profile} isPro={isPro} userId={userId} />;
 }

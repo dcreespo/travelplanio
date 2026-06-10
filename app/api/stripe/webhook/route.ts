@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 
+import { analyticsEvents, trackServerEvent } from "@/lib/analytics/server";
 import { getRequiredEnv } from "@/lib/env";
 import { getStripe } from "@/lib/billing/stripe";
 import { isActiveProStatus } from "@/lib/billing/plans";
@@ -16,7 +17,7 @@ async function upsertProSubscription(subscription: Stripe.Subscription) {
   const supabase = createSupabaseServiceRoleClient();
   const customerId = typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id;
   const metadataUserId = subscription.metadata?.user_id;
-  const { data: existing } = await supabase.from("user_billing").select("user_id").eq("stripe_customer_id", customerId).maybeSingle();
+  const { data: existing } = await supabase.from("user_billing").select("user_id, plan, subscription_status").eq("stripe_customer_id", customerId).maybeSingle();
   const userId = (existing?.user_id as string | undefined) ?? metadataUserId;
 
   if (!userId) {
@@ -25,6 +26,7 @@ async function upsertProSubscription(subscription: Stripe.Subscription) {
 
   const status = subscription.status;
   const plan = isActiveProStatus(status) ? "pro" : "free";
+  const wasActivePro = existing?.plan === "pro" && isActiveProStatus(existing.subscription_status as string | null | undefined);
 
   await supabase.from("user_billing").upsert(
     {
@@ -38,6 +40,16 @@ async function upsertProSubscription(subscription: Stripe.Subscription) {
     },
     { onConflict: "user_id" },
   );
+
+  if (plan === "pro" && !wasActivePro) {
+    await trackServerEvent({
+      event: analyticsEvents.proSubscriptionActivated,
+      userId,
+      properties: {
+        subscription_status: status,
+      },
+    });
+  }
 }
 
 async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session) {
@@ -156,6 +168,14 @@ async function handleCheckoutSessionCompleted(session: Stripe.Checkout.Session) 
     if (insertError) {
       throw new Error(insertError.message);
     }
+
+    await trackServerEvent({
+      event: analyticsEvents.tripPassActivated,
+      userId,
+      properties: {
+        source: "existing_itinerary",
+      },
+    });
   }
 
   if (customerId) {
