@@ -820,7 +820,7 @@ export function V0ItineraryShell({
         <section className={cn("min-w-0 flex flex-col border-r border-border bg-background lg:h-[calc(100dvh-var(--edit-banner-height))] lg:min-h-0 lg:overflow-hidden", mobileView === "map" ? "min-h-0" : "min-h-[calc(100dvh-var(--edit-banner-height))]")}>
           <div ref={itineraryHeaderRef} className={cn("z-[70] border-b border-border bg-background/95 backdrop-blur-xl transition-shadow duration-200", itineraryHeaderCollapsed ? "shadow-lg shadow-black/20" : null)}>
             <div className={cn("px-4 transition-[padding] duration-200 sm:px-8", itineraryHeaderCollapsed ? "space-y-0.5 pt-3 pb-1.5" : "space-y-3 py-3")}>
-              <div className="flex items-center justify-between gap-3">
+              <div className={cn("flex items-center justify-between gap-3", itineraryHeaderCollapsed || demo ? "min-h-9" : null)}>
                 <Link href={demo ? "/" : "/app"} className="inline-flex min-w-0 items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
                   <ChevronLeft className="h-4 w-4" />
                   {demo ? "Back to landing" : "My Trips"}
