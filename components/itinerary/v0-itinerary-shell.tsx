@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Fragment, type HTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, type HTMLAttributes, type KeyboardEvent, type ReactNode, type UIEvent } from "react";
 import { useCallback, useEffect, useId, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
@@ -327,6 +327,7 @@ export function V0ItineraryShell({
   const [isAddingPoi, setIsAddingPoi] = useState(false);
   const [activeAiModal, setActiveAiModal] = useState<ActiveAiModal | null>(null);
   const [optimisticTitle, setOptimisticTitle] = useState(itinerary.title);
+  const hasHeaderBanner = generationFeedbackVisible || billing?.entitlementKind === "trip_pass" || demo || readonly;
   const [optimisticDays, setOptimisticDays] = useState<Record<string, Partial<Pick<ItineraryDay, "title" | "summary" | "date">>>>({});
   const [optimisticActivities, setOptimisticActivities] = useState<Record<string, Partial<ItineraryActivity>>>({});
   const [optimisticAddedDays, setOptimisticAddedDays] = useState<ItineraryDay[]>([]);
@@ -340,9 +341,11 @@ export function V0ItineraryShell({
   const [optimisticDeleting, setOptimisticDeleting] = useOptimistic(false, (_current, next: boolean) => next);
   const cardRefs = useRef<Record<string, HTMLDivElement | null>>({});
   const itineraryScrollRef = useRef<HTMLDivElement | null>(null);
+  const itineraryHeaderRef = useRef<HTMLDivElement | null>(null);
   const dayTabsRef = useRef<HTMLDivElement | null>(null);
   const pendingActiveDayNumberRef = useRef<number | null>(null);
   const [dayTabsOverflow, setDayTabsOverflow] = useState(false);
+  const [itineraryHeaderCollapsed, setItineraryHeaderCollapsed] = useState(false);
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
   const itineraryOpenedTrackedRef = useRef(false);
   const generatedFeedbackContext = useMemo(
@@ -519,7 +522,7 @@ export function V0ItineraryShell({
       window.removeEventListener("resize", updateDayTabsOverflow);
       resizeObserver?.disconnect();
     };
-  }, [activeDay?.id, canAddDay, canUnlockTrip, isEditing, readonly, sortedDays.length, updateDayTabsOverflow]);
+  }, [activeDay?.id, canAddDay, canUnlockTrip, isEditing, itineraryHeaderCollapsed, readonly, sortedDays.length, updateDayTabsOverflow]);
 
   useEffect(() => {
     if (!selectedActivity?.google_place_id) {
@@ -802,13 +805,21 @@ export function V0ItineraryShell({
     });
   }
 
+  function handleItineraryScroll(event: UIEvent<HTMLDivElement>) {
+    const scrollTop = event.currentTarget.scrollTop;
+    setItineraryHeaderCollapsed((current) => {
+      if (current) return scrollTop > 12;
+      return scrollTop > 88;
+    });
+  }
+
   return (
     <div className="min-h-screen bg-background text-foreground [--edit-banner-height:0px]">
       <AnalyticsIdentify userId={userId} properties={{ surface: "itinerary_workspace" }} />
       <div className="grid min-h-[calc(100dvh-var(--edit-banner-height))] w-full min-w-0 overflow-x-hidden bg-background lg:h-[calc(100dvh-var(--edit-banner-height))] lg:overflow-hidden lg:grid-cols-[minmax(560px,680px)_1fr]">
         <section className={cn("min-w-0 flex flex-col border-r border-border bg-background lg:h-[calc(100dvh-var(--edit-banner-height))] lg:min-h-0 lg:overflow-hidden", mobileView === "map" ? "min-h-0" : "min-h-[calc(100dvh-var(--edit-banner-height))]")}>
-          <div className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur-xl">
-            <div className="space-y-3 px-4 py-3 sm:px-8">
+          <div ref={itineraryHeaderRef} className={cn("z-[70] border-b border-border bg-background/95 backdrop-blur-xl transition-shadow duration-200", itineraryHeaderCollapsed ? "shadow-lg shadow-black/20" : null)}>
+            <div className={cn("px-4 transition-[padding] duration-200 sm:px-8", itineraryHeaderCollapsed ? "space-y-0.5 pt-3 pb-1.5" : "space-y-3 py-3")}>
               <div className="flex items-center justify-between gap-3">
                 <Link href={demo ? "/" : "/app"} className="inline-flex min-w-0 items-center gap-2 text-sm text-muted-foreground transition-colors hover:text-foreground">
                   <ChevronLeft className="h-4 w-4" />
@@ -910,37 +921,39 @@ export function V0ItineraryShell({
               </div>
 
               <div>
-                <div className="mb-3 space-y-2">
-                  {generationFeedbackVisible ? (
-                    <GenerationFeedbackPrompt
-                      onSubmit={submitGenerationFeedback}
-                      onDismiss={dismissGenerationFeedback}
-                    />
-                  ) : null}
-                  {billing?.entitlementKind === "trip_pass" ? (
-                    <div className="w-full rounded-2xl border border-primary/20 bg-primary/10 px-4 py-3 text-sm font-medium text-primary">
-                      This trip is unlocked with Trip Pass.
-                    </div>
-                  ) : null}
-                  {demo ? (
-                    <div className="flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/10 px-4 py-3">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                          <Route className="h-4 w-4" />
-                        </span>
-                        <div className="min-w-0">
-                          <p className="text-sm font-semibold text-foreground">Example trip</p>
-                          <p className="text-xs text-muted-foreground">Explore a read-only Travelplanio itinerary.</p>
-                        </div>
+                {hasHeaderBanner ? (
+                  <div className={cn("space-y-2 overflow-hidden transition-all duration-200", itineraryHeaderCollapsed ? "mb-0 max-h-0 opacity-0" : "mb-3 max-h-48 opacity-100")}>
+                    {generationFeedbackVisible ? (
+                      <GenerationFeedbackPrompt
+                        onSubmit={submitGenerationFeedback}
+                        onDismiss={dismissGenerationFeedback}
+                      />
+                    ) : null}
+                    {billing?.entitlementKind === "trip_pass" ? (
+                      <div className="w-full rounded-2xl border border-primary/20 bg-primary/10 px-4 py-3 text-sm font-medium text-primary">
+                        This trip is unlocked with Trip Pass.
                       </div>
-                      <Button asChild size="sm" className="shrink-0 bg-primary text-primary-foreground hover:bg-primary/90">
-                        <Link href="/new">Create your own</Link>
-                      </Button>
-                    </div>
-                  ) : readonly ? (
-                    <span className="rounded-full border border-border bg-secondary px-3 py-1 text-xs text-muted-foreground">Shared itinerary</span>
-                  ) : null}
-                </div>
+                    ) : null}
+                    {demo ? (
+                      <div className="flex w-full flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/25 bg-primary/10 px-4 py-3">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                            <Route className="h-4 w-4" />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-foreground">Example trip</p>
+                            <p className="text-xs text-muted-foreground">Explore a read-only Travelplanio itinerary.</p>
+                          </div>
+                        </div>
+                        <Button asChild size="sm" className="shrink-0 bg-primary text-primary-foreground hover:bg-primary/90">
+                          <Link href="/new">Create your own</Link>
+                        </Button>
+                      </div>
+                    ) : readonly ? (
+                      <span className="rounded-full border border-border bg-secondary px-3 py-1 text-xs text-muted-foreground">Shared itinerary</span>
+                    ) : null}
+                  </div>
+                ) : null}
                 {isEditing && editingTripTitle ? (
                   <form action={saveTripTitle} className="flex flex-col gap-3 sm:flex-row sm:items-center">
                     <input type="hidden" name="itineraryId" value={itinerary.id} />
@@ -948,7 +961,7 @@ export function V0ItineraryShell({
                       name="title"
                       value={draftTripTitle}
                       onChange={(event) => setDraftTripTitle(event.target.value)}
-                      className="min-w-0 flex-1 rounded-xl border border-border bg-secondary px-3 py-2 text-2xl font-bold tracking-tight outline-none transition-all duration-300 focus:border-amber-400"
+                      className={cn("min-w-0 flex-1 rounded-xl border border-border bg-secondary px-3 font-bold tracking-tight outline-none transition-all duration-300 focus:border-amber-400", itineraryHeaderCollapsed ? "py-1.5 text-base leading-tight sm:text-lg" : "py-2 text-2xl")}
                     />
                     <div className="flex justify-end gap-2">
                       <Button
@@ -969,7 +982,7 @@ export function V0ItineraryShell({
                   </form>
                 ) : (
                   <div className="group/title flex min-w-0 items-center gap-2">
-                    <h1 className="min-w-0 flex-1 text-2xl font-bold tracking-tight transition-all duration-300">
+                    <h1 className={cn("min-w-0 flex-1 font-bold tracking-tight transition-all duration-300", itineraryHeaderCollapsed ? "text-base leading-tight sm:text-lg" : "text-2xl")}>
                       {optimisticTitle}
                     </h1>
                     {isEditing ? (
@@ -994,7 +1007,7 @@ export function V0ItineraryShell({
                     ) : null}
                   </div>
                 )}
-                <div className="mt-2 flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
+                <div className={cn("flex min-w-0 flex-col gap-2 overflow-hidden transition-all duration-200 lg:flex-row lg:items-center lg:justify-between lg:gap-6", itineraryHeaderCollapsed ? "mt-0 max-h-0 opacity-0" : "mt-2 max-h-24 opacity-100")}>
                   <div className="grid min-w-0 gap-2 text-sm text-muted-foreground sm:flex sm:flex-wrap sm:items-center sm:gap-3 lg:flex-1">
                     <span className="inline-flex min-w-0 items-center gap-1.5">
                       <MapPin className="h-4 w-4 shrink-0 text-primary" />
@@ -1013,7 +1026,7 @@ export function V0ItineraryShell({
                 </div>
               </div>
 
-              <div className="lg:hidden">
+              <div className={cn("overflow-hidden transition-all duration-200 lg:hidden", itineraryHeaderCollapsed ? "max-h-0 opacity-0" : "max-h-14 opacity-100")}>
                 <div className="grid grid-cols-2 rounded-xl bg-secondary/60 p-1">
                   <button type="button" onClick={() => setMobileView("plan")} className={cn("rounded-lg px-3 py-2 text-sm font-medium transition-colors", mobileView === "plan" ? "bg-primary text-primary-foreground" : "text-muted-foreground")}>
                     Plan
@@ -1025,7 +1038,7 @@ export function V0ItineraryShell({
               </div>
             </div>
 
-            <div className="group/days relative overflow-hidden border-t border-border">
+            <div className={cn("group/days relative overflow-hidden border-t border-border transition-all duration-200", itineraryHeaderCollapsed ? "border-t-0" : null)}>
               {dayTabsOverflow ? (
                 <button
                   type="button"
@@ -1036,7 +1049,14 @@ export function V0ItineraryShell({
                   <ChevronLeft className="h-4 w-4" />
                 </button>
               ) : null}
-              <div ref={dayTabsRef} className={cn("day-tabs-scroll flex gap-2 overflow-x-auto px-4 py-3 sm:px-8", dayTabsOverflow ? "lg:mx-14 lg:px-0" : null)}>
+              <div
+                ref={dayTabsRef}
+                className={cn(
+                  "day-tabs-scroll flex gap-2 overflow-x-auto transition-[padding] duration-200",
+                  itineraryHeaderCollapsed ? "px-4 pb-3 pt-1 sm:px-8" : "px-4 py-3 sm:px-8",
+                  dayTabsOverflow ? "lg:mx-14 lg:px-0" : null,
+                )}
+              >
                 {sortedDays.map((day) => {
                   const isActive = day.id === activeDay?.id;
                   const dayStats = dayStatsById.get(day.id) ?? getDayStats([], day.transfer_estimates);
@@ -1051,13 +1071,14 @@ export function V0ItineraryShell({
                       setSelectedPoiDetails(null);
                     }}
                       className={cn(
-                        "flex h-14 shrink-0 flex-col justify-center rounded-xl border px-4 text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                        "flex shrink-0 flex-col justify-center rounded-xl border text-left transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                        itineraryHeaderCollapsed ? "h-11 px-3" : "h-14 px-4",
                         isActive ? "border-primary bg-primary text-primary-foreground shadow-lg shadow-primary/15" : dayStats.stops ? "border-border bg-card text-muted-foreground hover:border-primary/50 hover:text-foreground" : "border-dashed border-border bg-card/70 text-muted-foreground hover:border-primary/40 hover:text-foreground",
                       )}
                       aria-current={isActive ? "page" : undefined}
                     >
                       <span className="text-sm font-semibold leading-none">Day {day.day_number}</span>
-                      <span className={cn("mt-1 max-w-28 truncate text-xs font-medium leading-none", isActive ? "text-primary-foreground/75" : dayStats.stops ? "text-muted-foreground" : "text-muted-foreground/70")}>{formatDayTabMeta(day, dayStats)}</span>
+                      <span className={cn("mt-1 truncate text-xs font-medium leading-none", itineraryHeaderCollapsed ? "max-w-24" : "max-w-28", isActive ? "text-primary-foreground/75" : dayStats.stops ? "text-muted-foreground" : "text-muted-foreground/70")}>{formatDayTabMeta(day, dayStats)}</span>
                     </button>
                   );
                 })}
@@ -1075,7 +1096,10 @@ export function V0ItineraryShell({
                           setPremiumPromptOpen(true);
                         }
                       }}
-                      className="flex h-14 shrink-0 items-center rounded-xl border border-dashed border-amber-500/30 bg-amber-500/10 px-4 text-sm font-semibold text-amber-200 transition-colors hover:border-amber-500/60 hover:bg-amber-500/15 hover:text-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
+                      className={cn(
+                        "flex shrink-0 items-center rounded-xl border border-dashed border-amber-500/30 bg-amber-500/10 text-sm font-semibold text-amber-200 transition-all hover:border-amber-500/60 hover:bg-amber-500/15 hover:text-amber-100 disabled:cursor-not-allowed disabled:opacity-50",
+                        itineraryHeaderCollapsed ? "h-11 px-3" : "h-14 px-4",
+                      )}
                     >
                       <Plus className="mr-1 inline h-4 w-4" />
                       Add Day {!canAddDay ? <span className="ml-1 text-[10px] uppercase tracking-wide">Max</span> : null}
@@ -1096,7 +1120,7 @@ export function V0ItineraryShell({
             </div>
           </div>
 
-          <div ref={itineraryScrollRef} className={cn("min-h-0 flex-1 overflow-y-auto", mobileView === "map" ? "hidden lg:block" : "block")} onClick={() => setSelectedActivityId(null)}>
+          <div ref={itineraryScrollRef} className={cn("min-h-0 flex-1 overflow-y-auto", mobileView === "map" ? "hidden lg:block" : "block")} onClick={() => setSelectedActivityId(null)} onScroll={handleItineraryScroll}>
             <div className="space-y-4 px-4 py-6 sm:px-8">
               <section className="group/day-summary rounded-2xl border border-border bg-card/80 p-4 shadow-lg shadow-black/10">
                 <div className="flex min-w-0 items-start justify-between gap-3">
