@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { geographicScopeKinds, planningModes, transferModes } from "@/lib/itinerary/geography";
 
 export const activityTypeSchema = z.enum(["activity", "meal"]);
 
@@ -79,6 +80,34 @@ export const generatedItineraryModelSchema = z.object({
   days: z.array(generatedDayModelSchema).min(1),
 });
 
+export const generatedRouteBaseModelSchema = z.object({
+  key: z.string().trim().min(1).max(40),
+  name: z.string().trim().min(1).max(160),
+  placeQuery: z.string().trim().min(1).max(240),
+});
+
+export const generatedTransferModelSchema = z.object({
+  mode: z.enum(transferModes),
+  estimatedDurationMinutes: z.number().int().min(15).max(1440),
+  summary: z.string().trim().min(1).max(240),
+}).nullable();
+
+export const generatedMultiBaseDayModelSchema = z.object({
+  dayNumber: z.number().int().positive().nullable(),
+  date: z.string().date().nullable(),
+  baseKey: z.string().trim().min(1).max(40),
+  title: z.string().trim().min(1).max(240),
+  summary: z.string().trim().min(1).max(1400),
+  transfer: generatedTransferModelSchema,
+  activities: z.array(generatedActivityModelSchema).min(4).max(6),
+});
+
+export const generatedMultiBaseItineraryModelSchema = z.object({
+  title: z.string().trim().min(1).max(240),
+  bases: z.array(generatedRouteBaseModelSchema).min(1).max(5),
+  days: z.array(generatedMultiBaseDayModelSchema).min(1),
+});
+
 export const generatedActivitySchema = z.object({
   type: activityTypeSchema,
   timeSlot: timeSlotSchema,
@@ -123,6 +152,30 @@ export const generatedDaySchema = z.object({
 export const generatedItinerarySchema = z.object({
   title: generatedText(160),
   days: z.array(generatedDaySchema).min(1),
+});
+
+export const generatedMultiBaseDaySchema = z.object({
+  dayNumber: z.number().int().positive().nullable(),
+  date: z.string().date().nullable(),
+  baseKey: generatedText(40),
+  title: generatedText(180),
+  summary: generatedText(900),
+  transfer: z.object({
+    mode: z.enum(transferModes),
+    estimatedDurationMinutes: z.number().int().min(15).max(1440),
+    summary: generatedText(200),
+  }).nullable(),
+  activities: z.array(generatedActivitySchema).min(4).max(6),
+});
+
+export const generatedMultiBaseItinerarySchema = z.object({
+  title: generatedText(160),
+  bases: z.array(z.object({
+    key: generatedText(40),
+    name: generatedText(160),
+    placeQuery: generatedText(240),
+  })).min(1).max(5),
+  days: z.array(generatedMultiBaseDaySchema).min(1),
 });
 
 export const normalizedGeneratedActivitySchema = generatedActivitySchema.extend({
@@ -175,6 +228,19 @@ export const itineraryGenerationInputSchema = z
     destination: z.string().trim().min(2).max(120),
     destinationPlaceId: z.string().trim().min(1),
     destinationSessionToken: z.string().trim().optional().or(z.literal("")),
+    destinationKind: z.enum(geographicScopeKinds).optional(),
+    routeChoice: z.enum(["automatic", "custom"]).default("custom"),
+    itineraryBases: z.preprocess(
+      (value) => {
+        if (typeof value !== "string") return value ?? [];
+        try {
+          return JSON.parse(value);
+        } catch {
+          return [];
+        }
+      },
+      z.array(z.object({ placeId: z.string().trim().min(1), sessionToken: z.string().trim().optional().or(z.literal("")) })).max(5).default([]),
+    ),
     startDate: z.string().date().optional().or(z.literal("")),
     endDate: z.string().date().optional().or(z.literal("")),
     locale: z.literal("en"),
@@ -202,3 +268,8 @@ export type NormalizedGeneratedItinerary = z.infer<typeof normalizedGeneratedIti
 export type NormalizedGeneratedActivity = z.infer<typeof normalizedGeneratedActivitySchema>;
 export type PersistedItinerary = z.infer<typeof persistedItinerarySchema>;
 export type ItineraryGenerationInput = z.infer<typeof itineraryGenerationInputSchema>;
+export type GeneratedMultiBaseItineraryModel = z.infer<typeof generatedMultiBaseItineraryModelSchema>;
+export type GeneratedMultiBaseItinerary = z.infer<typeof generatedMultiBaseItinerarySchema>;
+export type GeneratedRouteBaseModel = z.infer<typeof generatedRouteBaseModelSchema>;
+export type GeneratedTransferModel = z.infer<typeof generatedTransferModelSchema>;
+export type PlanningModeInput = (typeof planningModes)[number];

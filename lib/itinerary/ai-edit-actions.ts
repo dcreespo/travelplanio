@@ -218,18 +218,20 @@ async function requireEditorContext(itineraryId: string): Promise<OwnedContext> 
     { data: itinerary, error: itineraryError },
     { data: days, error: daysError },
     { data: activities, error: activitiesError },
+    { data: bases, error: basesError },
   ] = await Promise.all([
     supabase
       .from("itineraries")
-      .select("id, owner_id, title, destination, start_date, end_date, is_public, is_favorite")
+      .select("id, owner_id, title, destination, destination_google_place_id, destination_kind, planning_mode, destination_latitude, destination_longitude, destination_viewport, start_date, end_date, is_public, is_favorite")
       .eq("id", itineraryId)
       .single(),
-    supabase.from("itinerary_days").select("id, day_number, date, title, summary, sort_order").eq("itinerary_id", itineraryId).order("sort_order"),
+    supabase.from("itinerary_days").select("id, base_id, day_number, date, title, summary, sort_order").eq("itinerary_id", itineraryId).order("sort_order"),
     supabase
       .from("activities")
       .select("id, day_id, activity_type, time_slot, title, description, category, notes, place_name, address, latitude, longitude, google_place_id, provider_payload, estimated_duration_minutes, sort_order")
       .eq("itinerary_id", itineraryId)
       .order("sort_order"),
+    supabase.from("itinerary_bases").select("id, itinerary_id, label, formatted_address, google_place_id, place_kind, latitude, longitude, viewport, sort_order").eq("itinerary_id", itineraryId).order("sort_order"),
   ]);
 
   if (itineraryError || !itinerary) {
@@ -252,6 +254,7 @@ async function requireEditorContext(itineraryId: string): Promise<OwnedContext> 
 
   if (daysError) throw new Error(daysError.message);
   if (activitiesError) throw new Error(activitiesError.message);
+  if (basesError) throw new Error(basesError.message);
 
   const normalizedActivities = ((activities ?? []) as Array<Omit<ItineraryActivity, "image">>).map((activity) => ({ ...activity, image: null }));
   const normalizedDays = ((days ?? []) as Omit<ItineraryDay, "activities" | "transfer_estimates">[]).map((day) => ({
@@ -265,6 +268,7 @@ async function requireEditorContext(itineraryId: string): Promise<OwnedContext> 
     userId: user.id,
     itinerary: {
       ...itinerary,
+      bases: bases ?? [],
       days: normalizedDays,
     } as ItineraryViewModel,
   };
@@ -321,7 +325,17 @@ function targetStopCountForDayEdit(day: ItineraryDay, action: Extract<AiEditActi
   return baseline;
 }
 
-async function getAiEditDestinationScope(itinerary: ItineraryViewModel, dayCount: number): Promise<GooglePlaceDestinationScope> {
+async function getAiEditDestinationScope(itinerary: ItineraryViewModel, dayCount: number, day?: ItineraryDay): Promise<GooglePlaceDestinationScope> {
+  const base = day?.base_id ? itinerary.bases?.find((candidate) => candidate.id === day.base_id) : null;
+  if (base && typeof base.latitude === "number" && typeof base.longitude === "number") {
+    return createGooglePlaceDestinationScope({
+      latitude: base.latitude,
+      longitude: base.longitude,
+      viewport: base.viewport as Parameters<typeof createGooglePlaceDestinationScope>[0]["viewport"],
+      dayCount: 1,
+    });
+  }
+
   const destinationPlace = await findGooglePlace(itinerary.destination, "en", {
     source: "aiEdit.destinationTextResolution",
     itineraryId: itinerary.id,
@@ -351,10 +365,11 @@ async function resolveCandidate(
   itinerary: ItineraryViewModel,
   destinationScope: GooglePlaceDestinationScope,
   seenPlaceIds: Set<string>,
+  destination = itinerary.destination,
 ): Promise<ResolvedAiActivity> {
   const resolved = await resolveGeneratedActivityPlace({
     activity: candidate,
-    destination: itinerary.destination,
+    destination,
     locale: "en",
     destinationScope,
     seenPlaceIds,
@@ -396,11 +411,16 @@ async function resolveCandidate(
   };
 }
 
-async function resolveCandidates(candidates: z.infer<typeof aiActivityCandidateSchema>[], itinerary: ItineraryViewModel, destinationScope: GooglePlaceDestinationScope) {
+async function resolveCandidates(
+  candidates: z.infer<typeof aiActivityCandidateSchema>[],
+  itinerary: ItineraryViewModel,
+  destinationScope: GooglePlaceDestinationScope,
+  destination = itinerary.destination,
+) {
   const resolved: ResolvedAiActivity[] = [];
   const seenPlaceIds = new Set<string>();
   for (const candidate of candidates) {
-    resolved.push(await resolveCandidate(candidate, itinerary, destinationScope, seenPlaceIds));
+    resolved.push(await resolveCandidate(candidate, itinerary, destinationScope, seenPlaceIds, destination));
   }
   return resolved;
 }
@@ -501,9 +521,11 @@ export async function regenerateTrip(input: z.infer<typeof tripRegenerationInput
       throw new Error(`Expected ${dayCount} day(s), received ${object.days.length}.`);
     }
 
-    const destinationScope = await getAiEditDestinationScope(context.itinerary, dayCount);
     const days = [];
     for (const [dayIndex, day] of object.days.entries()) {
+      const existingDay = context.itinerary.days[dayIndex] ?? context.itinerary.days.at(-1);
+      const destinationScope = await getAiEditDestinationScope(context.itinerary, dayCount, existingDay);
+      const base = existingDay?.base_id ? context.itinerary.bases?.find((candidate) => candidate.id === existingDay.base_id) : null;
       const normalizedDay: GeneratedDay = {
         ...day,
         dayNumber: dayIndex + 1,
@@ -512,11 +534,12 @@ export async function regenerateTrip(input: z.infer<typeof tripRegenerationInput
       };
       const candidates = normalizedDay.activities.map((activity, activityIndex) => candidateFromGeneratedActivity(activity, activityIndex));
       days.push({
+        baseId: existingDay?.base_id ?? null,
         dayNumber: normalizedDay.dayNumber,
         date: normalizedDay.date ?? null,
         title: normalizedDay.title,
         summary: normalizedDay.summary,
-        activities: await resolveCandidates(candidates, context.itinerary, destinationScope),
+        activities: await resolveCandidates(candidates, context.itinerary, destinationScope, base?.formatted_address || base?.label),
       });
     }
 
@@ -587,11 +610,12 @@ export async function regenerateDay(input: z.infer<typeof dayInputSchema>): Prom
     const day = requireDay(context.itinerary, dayId);
     await assertCanUseAiEdit(context, "regenerate_day");
     const targetStopCount = targetStopCountForDayEdit(day, "regenerate_day");
-    const destinationScope = await getAiEditDestinationScope(context.itinerary, context.itinerary.days.length || 1);
+    const destinationScope = await getAiEditDestinationScope(context.itinerary, context.itinerary.days.length || 1, day);
+    const base = day.base_id ? context.itinerary.bases?.find((candidate) => candidate.id === day.base_id) : null;
     const object = await generateWithGateway(dayAiOutputSchemaForTarget(targetStopCount), buildDayRegenerationPrompt(context.itinerary, day, "regenerate_day", targetStopCount));
     const payload = dayReplacementPreviewSchema.parse({
       kind: "day_replacement",
-      day: { ...object.day, dayNumber: day.day_number, date: day.date, activities: await resolveCandidates(object.day.activities, context.itinerary, destinationScope) },
+      day: { ...object.day, baseId: day.base_id ?? null, dayNumber: day.day_number, date: day.date, activities: await resolveCandidates(object.day.activities, context.itinerary, destinationScope, base?.formatted_address || base?.label) },
       warning: object.warning ?? "Applying this preview replaces the selected day activities.",
       rationale: object.rationale ?? null,
     });
@@ -610,14 +634,15 @@ export async function adjustDayPace(input: z.infer<typeof dayPaceInputSchema>): 
     const day = requireDay(context.itinerary, dayId);
     await assertCanUseAiEdit(context, action);
     const targetStopCount = targetStopCountForDayEdit(day, action as Extract<AiEditAction, "regenerate_day" | "relax_day" | "pack_day" | "reduce_walking">);
-    const destinationScope = await getAiEditDestinationScope(context.itinerary, context.itinerary.days.length || 1);
+    const destinationScope = await getAiEditDestinationScope(context.itinerary, context.itinerary.days.length || 1, day);
+    const base = day.base_id ? context.itinerary.bases?.find((candidate) => candidate.id === day.base_id) : null;
     const object = await generateWithGateway(
       dayAiOutputSchemaForTarget(targetStopCount),
       buildDayRegenerationPrompt(context.itinerary, day, action as Extract<AiEditAction, "regenerate_day" | "relax_day" | "pack_day" | "reduce_walking">, targetStopCount),
     );
     const payload = dayReplacementPreviewSchema.parse({
       kind: "day_replacement",
-      day: { ...object.day, dayNumber: day.day_number, date: day.date, activities: await resolveCandidates(object.day.activities, context.itinerary, destinationScope) },
+      day: { ...object.day, baseId: day.base_id ?? null, dayNumber: day.day_number, date: day.date, activities: await resolveCandidates(object.day.activities, context.itinerary, destinationScope, base?.formatted_address || base?.label) },
       warning: object.warning ?? "Applying this preview changes only the selected day.",
       rationale: object.rationale ?? null,
     });
@@ -635,11 +660,12 @@ export async function proposeActivityReplacement(input: z.infer<typeof activityR
     const context = await requireEditorContext(itineraryId);
     const { day, activity } = requireActivity(context.itinerary, activityId);
     await assertCanUseAiEdit(context, action);
-    const destinationScope = await getAiEditDestinationScope(context.itinerary, context.itinerary.days.length || 1);
+    const destinationScope = await getAiEditDestinationScope(context.itinerary, context.itinerary.days.length || 1, day);
+    const base = day.base_id ? context.itinerary.bases?.find((candidate) => candidate.id === day.base_id) : null;
     const object = await generateWithGateway(activityReplacementAiOutputSchema, buildActivityReplacementPrompt(context.itinerary, day, activity, action));
     const payload = activityReplacementPreviewSchema.parse({
       kind: "activity_replacement",
-      candidates: await resolveCandidates(object.candidates.map((candidate) => ({ ...candidate, sortOrder: activity.sort_order })), context.itinerary, destinationScope),
+      candidates: await resolveCandidates(object.candidates.map((candidate) => ({ ...candidate, sortOrder: activity.sort_order })), context.itinerary, destinationScope, base?.formatted_address || base?.label),
       warning: object.warning ?? "Applying a candidate replaces only the selected stop.",
     });
 
@@ -740,6 +766,7 @@ async function applyTripReplacement(supabase: SupabaseServerClient, itineraryId:
 
   if (itineraryError) throw new Error(itineraryError.message);
 
+  let previousBaseId: string | null = null;
   for (const [index, day] of payload.days.entries()) {
     const { data: createdDay, error } = await supabase
       .from("itinerary_days")
@@ -750,12 +777,27 @@ async function applyTripReplacement(supabase: SupabaseServerClient, itineraryId:
         title: day.title,
         summary: day.summary,
         sort_order: index,
+        base_id: day.baseId ?? null,
       })
       .select("id")
       .single();
 
     if (error) throw new Error(error.message);
+    if (previousBaseId && day.baseId && previousBaseId !== day.baseId) {
+      const { error: transferError } = await supabase.from("itinerary_transfers").insert({
+        itinerary_id: itineraryId,
+        day_id: createdDay.id,
+        from_base_id: previousBaseId,
+        to_base_id: day.baseId,
+        transport_mode: "other",
+        estimated_duration_minutes: null,
+        summary: "Transfer to the next trip base.",
+        sort_order: 0,
+      });
+      if (transferError) throw new Error(transferError.message);
+    }
     await insertDayActivities(supabase, itineraryId, createdDay.id as string, day.activities);
+    previousBaseId = day.baseId ?? previousBaseId;
   }
 }
 

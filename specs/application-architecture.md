@@ -23,6 +23,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Use Vercel Web Analytics from the root layout to collect privacy-friendly page-view analytics on deployed Vercel environments.
 - Use PostHog EU analytics with `NEXT_PUBLIC_POSTHOG_KEY` and `NEXT_PUBLIC_POSTHOG_HOST`, a local `/ingest` rewrite, wrapper-based event capture, production-only client capture that excludes localhost and Vercel preview hosts, anonymous pre-login tracking, authenticated identification by user ID only, and structured post-generation usefulness feedback.
 - Use Places API New from server-side code for destination autocomplete, selected-place validation, manual activity place validation, place search, POI discovery, photo metadata, and enrichment.
+- Classify Google destination predictions as city, region, or country, persist provider-backed scope metadata, and validate ordered city bases inside broad scopes before generation.
 - Use Google Maps JavaScript API client-side for interactive itinerary map rendering.
 - Route server-side Google Places and Place Photos calls through a single Google gateway that owns field masks, SKU labels, structured logging, request dedupe, rate limits, and kill-switch checks.
 - Use a single dark Google Maps style that fits the v0 UI.
@@ -96,8 +97,9 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - `AuthForm`: shared sign-up and login form patterns, including login password recovery entry.
 - `PasswordResetRequestForm`: reusable password reset email request form for signed-out recovery and signed-in Security settings.
 - `PasswordUpdateForm`: password update form for active Supabase recovery sessions.
-- `ItineraryGenerationForm`: destination and optional date input.
-- `DestinationAutocomplete`: shared destination input with debounced server-side Google Places suggestions and required selected-place state.
+- `ItineraryGenerationForm`: destination, optional dates, and broad-scope route setup.
+- `DestinationAutocomplete`: shared destination input with debounced server-side Google Places city/region/country suggestions, provider type labels, and required selected-place state.
+- `ItineraryBaseSelector`: ordered city selection for users who choose explicit bases inside a region or country.
 - `ActivityPlaceAutocomplete`: itinerary edit-mode place input with debounced server-side Places API New autocomplete suggestions scoped to the trip destination and required selected-place state for new or changed activity places.
 - `DatePickerField`: shared custom date picker for optional start and end dates, using hidden ISO date fields for server actions.
 - `GenerationOverlay`: full-screen authenticated itinerary-generation loading experience.
@@ -125,7 +127,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - Server normalizes AI output into generated itinerary data, assigns verified destination/date/locale metadata, derives ordering, and resolves every initial generated stop through Google Places before persistence.
 - Server rejects or repairs generated logistics/admin stops and rejects low-confidence, unresolved, duplicate, wrong-city, wrong-destination-scope, missing-coordinate, or invalid generated place matches such as airports, lodging, intersections, routes, street addresses, and generic geocode-like results instead of saving them as successful generated activities.
 - Server prefers Google provider-derived place categories when available and uses AI categories only as fallback/editorial labels.
-- Server stores itinerary, days, activities, and generation metadata in Supabase.
+- Server stores itinerary scope, ordered bases, days, inter-base transfers, activities, and generation metadata in Supabase.
 - Client renders the saved itinerary from database data, not raw AI output.
 - After successful AI generation, the owner itinerary view may ask for one-click structured usefulness feedback and capture only the rating plus safe aggregate trip context in PostHog.
 - Image fields in the v0 UI render Google Places Photos when activity photo metadata is available, with local default travel imagery as fallback.
@@ -147,7 +149,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 ## Map and Place Search Strategy
 
 - MVP generation can use AI-provided place candidates and place queries, then enrich matches with Places API New text search and details.
-- Place enrichment uses confidence checks such as provider type, display-name fit, selected-destination viewport or tight fallback radius, and coordinate availability before treating generated stops as mapped. MVP generation stays close to the selected city and does not expand to nearby metro areas unless a future nearby-area option is explicitly added.
+- Place enrichment validates broad-scope city bases first, then uses each day's assigned base viewport or tight fallback radius for activity resolution. Country and region bounds never become one permissive activity search radius.
 - Persist Google Place IDs, display names, addresses, coordinates, and minimal provider metadata.
 - Persist Google Places photo resource names and attribution metadata separately from temporary render URLs.
 - Render persisted coordinates in Google Maps JavaScript API with the fixed dark base style.

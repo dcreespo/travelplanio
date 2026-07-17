@@ -57,9 +57,10 @@ export const googleFieldMasks = {
     "suggestions.placePrediction.text.text",
     "suggestions.placePrediction.structuredFormat.mainText.text",
     "suggestions.placePrediction.structuredFormat.secondaryText.text",
+    "suggestions.placePrediction.types",
   ].join(","),
   textSearchBasic: "places.id,places.displayName,places.formattedAddress,places.location,places.types",
-  destinationDetailsMinimal: "id,displayName,formattedAddress,location,viewport,types",
+  destinationDetailsMinimal: "id,displayName,formattedAddress,location,viewport,types,addressComponents",
   placeDetailsMinimal: "id,displayName,formattedAddress,location,types",
   placeDetailsRich: [
     "id",
@@ -175,7 +176,10 @@ function assertFeatureEnabled(api: GoogleApiKind, source: string) {
 
 function getRateLimitPerMinute(source: string) {
   const sourceKey = `GOOGLE_API_RATE_LIMIT_${source.replace(/[^a-zA-Z0-9]/g, "_").toUpperCase()}_PER_MINUTE`;
-  const raw = process.env[sourceKey] ?? process.env.GOOGLE_API_RATE_LIMIT_PER_MINUTE;
+  const workflowDefault = source.includes("ActivityResolution")
+    ? process.env.GOOGLE_API_RATE_LIMIT_ACTIVITY_RESOLUTION_PER_MINUTE ?? "300"
+    : process.env.GOOGLE_API_RATE_LIMIT_PER_MINUTE;
+  const raw = process.env[sourceKey] ?? workflowDefault;
   const parsed = raw ? Number.parseInt(raw, 10) : NaN;
   return Number.isFinite(parsed) && parsed > 0 ? parsed : defaultRateLimitPerMinute;
 }

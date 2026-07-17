@@ -47,9 +47,11 @@ Travelplanio stores user profiles and itineraries in Supabase Postgres, with Sup
 ## Database Schema
 
 - `profiles`: user profile rows keyed by Supabase Auth user ID.
-- `itineraries`: top-level itinerary records with owner, destination, dates, locale, title, favorite state, and generation metadata.
+- `itineraries`: top-level itinerary records with owner, selected geographic scope, planning mode, dates, locale, title, favorite state, and generation metadata.
+- `itinerary_bases`: ordered Google-backed city bases inside an itinerary's selected scope.
 - `itinerary_collaborators`: private editor access rows linking existing users to itineraries they do not own.
-- `itinerary_days`: day records belonging to itineraries with date, day number, summary, and ordering metadata.
+- `itinerary_days`: day records belonging to itineraries with date, day number, assigned city base, summary, and ordering metadata.
+- `itinerary_transfers`: approximate inter-base transitions attached to the day on which the destination base changes.
 - `activities`: itinerary entries belonging to days with type, title, description, timing, place data, coordinates, provider metadata, and sort order.
 - `activity_place_images`: normalized activity image metadata with provider references, dimensions, attribution, fetch timing, and itinerary/activity ownership links.
 - `ai_generations`: optional audit records for generation status, model, prompt version, validation errors, and itinerary linkage.
@@ -151,6 +153,8 @@ itinerary_collaborators (
 - `itineraries`: editor collaborators can select private shared itineraries and update only content fields allowed by server actions; owner-only fields remain protected.
 - `itinerary_days`: owners can manage days through the parent itinerary.
 - `itinerary_days`: editor collaborators can manage days through the parent itinerary where editor access permits.
+- `itinerary_bases`: visible with the parent itinerary, but selected scope and base-sequence mutations remain owner-only.
+- `itinerary_transfers`: visible with the parent itinerary and editable through permitted itinerary content actions.
 - `activities`: owners can manage activities through the parent itinerary.
 - `activities`: editor collaborators can manage activities through the parent itinerary where editor access permits.
 - `activity_place_images`: owners can read and manage image metadata through the parent itinerary.

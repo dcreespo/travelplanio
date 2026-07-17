@@ -8,6 +8,7 @@ import {
   isGooglePoiDiscoveryEnabled,
   isGoogleRichPlaceDetailsEnabled,
 } from "@/lib/google/gateway";
+import { classifyGeographicScope, type GeographicScopeKind } from "@/lib/itinerary/geography";
 
 export { buildGooglePlacePhotoMediaUrl } from "@/lib/google/gateway";
 
@@ -24,6 +25,7 @@ export type GooglePlace = {
   location?: { latitude?: number; longitude?: number };
   viewport?: GooglePlaceViewport;
   types?: string[];
+  addressComponents?: GoogleAddressComponent[];
   rating?: number;
   userRatingCount?: number;
   regularOpeningHours?: { openNow?: boolean; weekdayDescriptions?: string[] };
@@ -31,6 +33,12 @@ export type GooglePlace = {
   websiteUri?: string;
   googleMapsUri?: string;
   photos?: GooglePlacePhoto[];
+};
+
+export type GoogleAddressComponent = {
+  longText?: string;
+  shortText?: string;
+  types?: string[];
 };
 
 type GooglePlacePhotoAuthorAttribution = {
@@ -64,6 +72,7 @@ type GoogleAutocompleteSuggestion = {
       mainText?: GooglePlaceText;
       secondaryText?: GooglePlaceText;
     };
+    types?: string[];
   };
 };
 
@@ -82,6 +91,8 @@ export type PlaceAutocompleteSuggestion = {
   id: string;
   label: string;
   secondaryText: string | null;
+  types: string[];
+  geographicKind: Exclude<GeographicScopeKind, "unknown"> | null;
 };
 
 export type GooglePlaceDestination = {
@@ -93,11 +104,42 @@ export type GooglePlaceDestination = {
   longitude: number | null;
   viewport: GooglePlaceViewport | null;
   types: string[];
+  addressComponents?: GoogleAddressComponent[];
 };
 
 export type GooglePlaceDetails = GooglePlaceDestination & {
   providerPayload: unknown;
 };
+
+function addressComponent(place: { addressComponents?: GoogleAddressComponent[] }, type: string) {
+  return place.addressComponents?.find((component) => component.types?.includes(type)) ?? null;
+}
+
+export function isGoogleCityWithinDestinationScope(city: GooglePlaceDestination, parent: GooglePlaceDestination, parentKind: "region" | "country") {
+  if (!isGooglePlaceCityDestination(city)) return false;
+
+  const parentCountry = addressComponent(parent, "country")?.shortText?.toUpperCase();
+  const cityCountry = addressComponent(city, "country")?.shortText?.toUpperCase();
+  if (parentCountry && cityCountry && parentCountry !== cityCountry) return false;
+
+  if (parentKind === "country") {
+    return Boolean(parentCountry && cityCountry && parentCountry === cityCountry);
+  }
+
+  const regionTypes = ["administrative_area_level_1", "administrative_area_level_2"];
+  const matchingAdministrativeComponent = regionTypes.some((type) => {
+    const parentComponent = addressComponent(parent, type);
+    const cityComponent = addressComponent(city, type);
+    if (!parentComponent || !cityComponent) return false;
+    const parentValue = (parentComponent.shortText ?? parentComponent.longText ?? "").toLowerCase();
+    const cityValue = (cityComponent.shortText ?? cityComponent.longText ?? "").toLowerCase();
+    return Boolean(parentValue && parentValue === cityValue);
+  });
+
+  if (matchingAdministrativeComponent) return true;
+  if (!isValidViewport(parent.viewport) || typeof city.latitude !== "number" || typeof city.longitude !== "number") return false;
+  return isWithinBufferedViewport({ latitude: city.latitude, longitude: city.longitude }, parent.viewport, 8);
+}
 
 export type GoogleMapPoi = {
   placeId: string;
@@ -154,24 +196,6 @@ const disallowedGeneratedPlaceTypes = new Set([
   "administrative_area_level_1",
   "administrative_area_level_2",
   "administrative_area_level_3",
-]);
-
-const cityDestinationTypes = new Set(["locality", "postal_town"]);
-
-const disallowedDestinationTypes = new Set([
-  "country",
-  "administrative_area_level_1",
-  "administrative_area_level_2",
-  "airport",
-  "lodging",
-  "hotel",
-  "tourist_attraction",
-  "point_of_interest",
-  "establishment",
-  "transit_station",
-  "train_station",
-  "subway_station",
-  "bus_station",
 ]);
 
 function normalizeForMatch(value: string | null | undefined) {
@@ -370,26 +394,17 @@ function normalizeGooglePlaceDetails(place: GooglePlace): GooglePlaceDetails | n
     latitude: place.location?.latitude ?? null,
     longitude: place.location?.longitude ?? null,
     viewport: place.viewport ?? null,
+    addressComponents: place.addressComponents ?? [],
     providerPayload: place,
   };
 }
 
 export function isGooglePlaceCityDestination(place: { types?: string[] } | null | undefined) {
-  const types = place?.types ?? [];
+  return classifyGeographicScope(place?.types) === "city";
+}
 
-  if (!types.length) {
-    return true;
-  }
-
-  if (types.some((type) => cityDestinationTypes.has(type))) {
-    return true;
-  }
-
-  if (types.some((type) => disallowedDestinationTypes.has(type))) {
-    return false;
-  }
-
-  return false;
+export function isGooglePlaceInDestinationScope(place: GooglePlaceDetails, scope: GooglePlaceDestinationScope) {
+  return isPlaceInDestinationScope(place, scope);
 }
 
 export function isInvalidGooglePlaceIdError(error: unknown) {
@@ -766,9 +781,36 @@ export async function autocompleteGooglePlaces(
         id: prediction?.placeId ?? "",
         label,
         secondaryText: prediction?.structuredFormat?.secondaryText?.text ?? null,
+        types: prediction?.types ?? [],
+        geographicKind: classifyGeographicScope(prediction?.types),
       };
     })
     .filter((suggestion) => suggestion.id && suggestion.label);
+}
+
+export async function autocompleteGoogleDestinations(
+  input: string,
+  languageCode = "en",
+  sessionToken?: string,
+  context?: GooglePlacesContext,
+): Promise<PlaceAutocompleteSuggestion[]> {
+  const [cities, regions] = await Promise.all([
+    autocompleteGooglePlaces(input, languageCode, sessionToken, contextWithSource("places.destinationAutocomplete.cities", context), {
+      includedPrimaryTypes: ["(cities)"],
+    }),
+    autocompleteGooglePlaces(input, languageCode, sessionToken, contextWithSource("places.destinationAutocomplete.regions", context), {
+      includedPrimaryTypes: ["(regions)"],
+    }),
+  ]);
+
+  const suggestions = new Map<string, PlaceAutocompleteSuggestion>();
+  for (const suggestion of [...cities, ...regions]) {
+    if (suggestion.geographicKind && !suggestions.has(suggestion.id)) {
+      suggestions.set(suggestion.id, suggestion);
+    }
+  }
+
+  return [...suggestions.values()].slice(0, 6);
 }
 
 export async function searchGooglePlaces(input: string, scope: string, languageCode = "en", sessionToken?: string, context?: GooglePlacesContext): Promise<PlaceAutocompleteSuggestion[]> {
@@ -812,6 +854,7 @@ export async function getGooglePlaceDestination(placeId: string, languageCode = 
     longitude: place.location?.longitude ?? null,
     viewport: place.viewport ?? null,
     types: place.types ?? [],
+    addressComponents: place.addressComponents ?? [],
   };
 }
 
@@ -840,6 +883,7 @@ export async function getGooglePlaceDetails(placeId: string, languageCode = "en"
     latitude: place.location?.latitude ?? null,
     longitude: place.location?.longitude ?? null,
     viewport: place.viewport ?? null,
+    addressComponents: place.addressComponents ?? [],
     providerPayload: place,
   };
 }
@@ -1039,7 +1083,7 @@ async function findGeneratedPlaceFromQueries(input: {
   destinationScope: DestinationScope;
   seenPlaceIds: Set<string>;
 }) {
-  for (const query of input.queries) {
+  for (const query of input.queries.slice(0, 2)) {
     const places = await findGooglePlaces(query, input.languageCode, input.context, 8, {
       locationBias: buildDestinationLocationBias(input.destinationScope),
     });

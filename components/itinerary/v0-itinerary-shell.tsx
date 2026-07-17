@@ -211,7 +211,8 @@ function formatStopCount(stops: number) {
   return `${stops} ${stops === 1 ? "stop" : "stops"}`;
 }
 
-function formatDayTabMeta(day: ItineraryDay, stats: { stops: number }) {
+function formatDayTabMeta(day: ItineraryDay, stats: { stops: number }, baseLabel?: string | null) {
+  if (baseLabel) return `${baseLabel} - ${stats.stops}`;
   const dateLabel = day.date ? formatDate(day.date, day.day_number).split(", ")[0] : "Flexible";
   if (!stats.stops) return dateLabel;
   return `${dateLabel} · ${formatStopCount(stats.stops)}`;
@@ -438,8 +439,12 @@ export function V0ItineraryShell({
     [optimisticAddedDays, optimisticDays, optimisticDeletedDayIds, sortedDayModels],
   );
   const displayDestination = formatDestinationLabel(itinerary.destination);
+  const basesById = useMemo(() => new Map((itinerary.bases ?? []).map((base) => [base.id, base])), [itinerary.bases]);
+  const showBaseContext = itinerary.destination_kind === "region" || itinerary.destination_kind === "country" || (itinerary.bases?.length ?? 0) > 1;
   const activeDayBase = sortedDays.find((day) => day.id === activeDayId) ?? sortedDays[0];
   const activeDay = activeDayBase;
+  const activeBase = activeDay?.base_id ? basesById.get(activeDay.base_id) : null;
+  const activityDestination = activeBase?.formatted_address || activeBase?.label || displayDestination;
   const dayEditFormId = activeDay ? `day-edit-${activeDay.id}` : undefined;
   const getEffectiveDayActivities = useCallback((day: ItineraryDay) =>
     sortActivities([
@@ -465,7 +470,9 @@ export function V0ItineraryShell({
       new Map(
         sortedDays.map((day) => {
           const dayActivities = day.id === activeDay?.id ? activities : getEffectiveDayActivities(day);
-          return [day.id, getDayStats(dayActivities, day.transfer_estimates)];
+          const stats = getDayStats(dayActivities, day.transfer_estimates);
+          const baseTransferMinutes = (day.itinerary_transfers ?? []).reduce((total, transfer) => total + (transfer.estimated_duration_minutes ?? 0), 0);
+          return [day.id, { ...stats, totalMinutes: stats.totalMinutes + baseTransferMinutes }];
         }),
       ),
     [activeDay?.id, activities, getEffectiveDayActivities, sortedDays],
@@ -671,6 +678,7 @@ export function V0ItineraryShell({
       title: `Day ${dayNumber}`,
       summary: null,
       sort_order: sortedDays.length,
+      base_id: sortedDays.at(-1)?.base_id ?? null,
       activities: [],
       transfer_estimates: [],
     };
@@ -1078,7 +1086,7 @@ export function V0ItineraryShell({
                       aria-current={isActive ? "page" : undefined}
                     >
                       <span className="text-sm font-semibold leading-none">Day {day.day_number}</span>
-                      <span className={cn("mt-1 truncate text-xs font-medium leading-none", itineraryHeaderCollapsed ? "max-w-24" : "max-w-28", isActive ? "text-primary-foreground/75" : dayStats.stops ? "text-muted-foreground" : "text-muted-foreground/70")}>{formatDayTabMeta(day, dayStats)}</span>
+                      <span className={cn("mt-1 truncate text-xs font-medium leading-none", itineraryHeaderCollapsed ? "max-w-24" : "max-w-28", isActive ? "text-primary-foreground/75" : dayStats.stops ? "text-muted-foreground" : "text-muted-foreground/70")}>{formatDayTabMeta(day, dayStats, showBaseContext && day.base_id ? basesById.get(day.base_id)?.label : null)}</span>
                     </button>
                   );
                 })}
@@ -1138,6 +1146,12 @@ export function V0ItineraryShell({
                       <h2 className="mt-1 text-xl font-semibold leading-tight">{activeDay?.title || `Day ${activeDay?.day_number ?? 1}`}</h2>
                     )}
                     <p className="mt-1 text-sm text-muted-foreground">{formatDaySummaryMeta(activeDay, activeDayStats)}</p>
+                    {showBaseContext && activeBase ? (
+                      <p className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-sky-300">
+                        <MapPin className="h-3.5 w-3.5" />
+                        Based in {activeBase.label}
+                      </p>
+                    ) : null}
                   </div>
                   <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
                     {isEditing && activeDay ? (
@@ -1196,6 +1210,21 @@ export function V0ItineraryShell({
                 ) : null}
               </section>
 
+              {(activeDay?.itinerary_transfers ?? []).map((transfer) => {
+                const fromBase = basesById.get(transfer.from_base_id);
+                const toBase = basesById.get(transfer.to_base_id);
+                return (
+                  <div key={transfer.id} className="flex items-center gap-3 border-y border-border/70 bg-secondary/25 px-4 py-3 text-sm">
+                    <Route className="h-4 w-4 shrink-0 text-primary" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-medium">{fromBase?.label ?? "Previous base"} to {toBase?.label ?? activeBase?.label ?? "next base"}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">{transfer.summary || `${transfer.transport_mode} transfer`}</p>
+                    </div>
+                    {transfer.estimated_duration_minutes ? <span className="shrink-0 text-xs text-muted-foreground">~{formatDurationMinutes(transfer.estimated_duration_minutes)}</span> : null}
+                  </div>
+                );
+              })}
+
               <div className={cn("relative space-y-2", activities.length ? "before:absolute before:bottom-6 before:left-[18px] before:top-6 before:w-px before:bg-border" : null)}>
                 <DndContext id={`itinerary-activities-${itinerary.id}`} sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
                   <SortableContext items={activities.map((activity) => activity.id)} strategy={verticalListSortingStrategy}>
@@ -1205,7 +1234,7 @@ export function V0ItineraryShell({
                           <ActivityCreator
                             itineraryId={itinerary.id}
                             dayId={activeDay.id}
-                            destination={displayDestination}
+                            destination={activityDestination}
                             insertPosition={index}
                             emptyDay={false}
                             onClose={() => setAddingActivityAt(null)}
@@ -1270,14 +1299,14 @@ export function V0ItineraryShell({
 
                 {isEditing && activeDay ? (
                   normalizedAddingActivityAt !== null && !activities.length ? (
-                    <ActivityCreator itineraryId={itinerary.id} dayId={activeDay.id} destination={displayDestination} insertPosition={0} emptyDay onClose={() => setAddingActivityAt(null)} addActivity={addActivityOptimistically} />
+                    <ActivityCreator itineraryId={itinerary.id} dayId={activeDay.id} destination={activityDestination} insertPosition={0} emptyDay onClose={() => setAddingActivityAt(null)} addActivity={addActivityOptimistically} />
                   ) : activities.length ? (
                     <>
                       {normalizedAddingActivityAt === activities.length ? (
                         <ActivityCreator
                           itineraryId={itinerary.id}
                           dayId={activeDay.id}
-                          destination={displayDestination}
+                          destination={activityDestination}
                           insertPosition={activities.length}
                           emptyDay={false}
                           onClose={() => setAddingActivityAt(null)}

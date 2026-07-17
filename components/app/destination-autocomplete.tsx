@@ -11,6 +11,7 @@ type PlaceSuggestion = {
   id: string;
   label: string;
   secondaryText: string | null;
+  geographicKind: "city" | "region" | "country" | null;
 };
 
 export type SelectedDestination = {
@@ -18,6 +19,7 @@ export type SelectedDestination = {
   label: string;
   secondaryText: string | null;
   description: string;
+  geographicKind: "city" | "region" | "country" | null;
   sessionToken?: string;
 };
 
@@ -33,6 +35,7 @@ type DestinationAutocompleteProps = {
   required?: boolean;
   invalid?: boolean;
   className?: string;
+  searchKind?: "destination" | "city";
 };
 
 export function DestinationAutocomplete({
@@ -43,10 +46,11 @@ export function DestinationAutocomplete({
   name,
   placeIdName,
   sessionTokenName = "destinationSessionToken",
-  placeholder = "Search for a city, e.g. Lisbon",
+  placeholder = "Search for a city, region, or country",
   required = false,
   invalid = false,
   className,
+  searchKind = "destination",
 }: DestinationAutocompleteProps) {
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -93,7 +97,7 @@ export function DestinationAutocomplete({
       setIsLoading(true);
 
       try {
-        const params = new URLSearchParams({ q: trimmedValue, sessionToken });
+        const params = new URLSearchParams({ q: trimmedValue, sessionToken, kind: searchKind });
         const response = await fetch(`/api/places/autocomplete?${params.toString()}`, {
           signal: controller.signal,
         });
@@ -122,7 +126,7 @@ export function DestinationAutocomplete({
       window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [selectedDestination, sessionToken, value]);
+  }, [searchKind, selectedDestination, sessionToken, value]);
 
   useEffect(() => {
     function handlePointerDown(event: PointerEvent) {
@@ -143,6 +147,7 @@ export function DestinationAutocomplete({
       label: suggestion.label,
       secondaryText: suggestion.secondaryText,
       description: destination,
+      geographicKind: suggestion.geographicKind,
       sessionToken,
     });
     setSuggestions([]);
@@ -234,7 +239,10 @@ export function DestinationAutocomplete({
             >
               <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
               <span className="min-w-0">
-                <span className="block truncate text-sm font-medium text-foreground">{suggestion.label}</span>
+                <span className="flex items-center gap-2 text-sm font-medium text-foreground">
+                  <span className="truncate">{suggestion.label}</span>
+                  {suggestion.geographicKind ? <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-[10px] font-semibold uppercase text-muted-foreground">{suggestion.geographicKind}</span> : null}
+                </span>
                 {suggestion.secondaryText ? <span className="block truncate text-xs text-muted-foreground">{suggestion.secondaryText}</span> : null}
               </span>
             </button>

@@ -24,6 +24,7 @@ import {
 import { DatePickerField } from "@/components/app/date-picker-field";
 import { DestinationAutocomplete, type SelectedDestination } from "@/components/app/destination-autocomplete";
 import { GenerationOverlay } from "@/components/app/generation-overlay";
+import { ItineraryBaseSelector, serializeItineraryBases, type SelectedItineraryBase } from "@/components/app/itinerary-base-selector";
 import { AnalyticsIdentify } from "@/app/providers";
 import { CollaborationModal } from "@/components/itinerary/v0-itinerary-shell";
 import { AccountControls } from "@/components/navigation/account-controls";
@@ -33,6 +34,7 @@ import { Input } from "@/components/ui/input";
 import { startProCheckoutAction, startTripPassCheckoutAction } from "@/lib/billing/actions";
 import { analyticsEvents, trackEvent } from "@/lib/analytics/client";
 import { getMaxInclusiveEndDate, getRequestedItineraryDayCount } from "@/lib/itinerary/dates";
+import { getMaximumBaseCount } from "@/lib/itinerary/geography";
 import { createBlankItineraryAction, generateItineraryAction, type GenerateItineraryState } from "@/lib/itinerary/actions";
 import { deleteItineraryAction, toggleItineraryFavoriteAction } from "@/lib/itinerary/mutations";
 
@@ -102,9 +104,12 @@ export function V0AppShell({
   const [showDropdown, setShowDropdown] = useState<string | null>(null);
   const [destination, setDestination] = useState("");
   const [selectedDestination, setSelectedDestination] = useState<SelectedDestination | null>(null);
+  const [routeChoice, setRouteChoice] = useState<"automatic" | "custom">("automatic");
+  const [itineraryBases, setItineraryBases] = useState<SelectedItineraryBase[]>([]);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [showDestinationError, setShowDestinationError] = useState(false);
+  const [routeError, setRouteError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [collaborateTripId, setCollaborateTripId] = useState<string | null>(null);
   const [collaborationPaywallTripId, setCollaborationPaywallTripId] = useState<string | null>(null);
@@ -146,6 +151,9 @@ export function V0AppShell({
   const dayCount = getRequestedItineraryDayCount(startDate, endDate);
   const today = new Date().toISOString().split("T")[0];
   const maxEndDate = startDate ? getMaxInclusiveEndDate(startDate, maxDaysPerTrip) : undefined;
+  const maxBaseCount = getMaximumBaseCount(dayCount);
+  const visibleItineraryBases = itineraryBases.slice(0, maxBaseCount);
+  const isBroadDestination = selectedDestination?.geographicKind === "region" || selectedDestination?.geographicKind === "country";
 
   useEffect(() => {
     if (activeTab === "create") {
@@ -445,6 +453,18 @@ export function V0AppShell({
                   return;
                 }
 
+                if (isBroadDestination && routeChoice === "custom" && visibleItineraryBases.length === 0) {
+                  event.preventDefault();
+                  setRouteError("Add at least one city base for this trip.");
+                  return;
+                }
+
+                if (createMode === "blank" && isBroadDestination && routeChoice !== "custom") {
+                  event.preventDefault();
+                  setRouteError("Choose the city bases before creating a blank regional or country trip.");
+                  return;
+                }
+
                 if (createMode === "blank") {
                   return;
                 }
@@ -468,8 +488,11 @@ export function V0AppShell({
               }}
               className="space-y-6 rounded-2xl border border-border bg-card p-6"
             >
+              <input type="hidden" name="destinationKind" value={selectedDestination?.geographicKind ?? ""} />
+              <input type="hidden" name="routeChoice" value={isBroadDestination ? routeChoice : "custom"} />
+              <input type="hidden" name="itineraryBases" value={serializeItineraryBases(visibleItineraryBases)} />
               <div className="space-y-2">
-                <label className="text-sm font-medium text-foreground">Which city are you visiting?</label>
+                <label className="text-sm font-medium text-foreground">Where are you going?</label>
                 <div className="relative">
                   <DestinationAutocomplete
                     name="destination"
@@ -482,6 +505,9 @@ export function V0AppShell({
                     selectedDestination={selectedDestination}
                     onSelectedDestinationChange={(nextDestination) => {
                       setSelectedDestination(nextDestination);
+                      setRouteChoice("automatic");
+                      setItineraryBases([]);
+                      setRouteError(null);
                       if (nextDestination) setShowDestinationError(false);
                       if (nextDestination) {
                         trackEvent(analyticsEvents.destinationSelected, {
@@ -497,6 +523,21 @@ export function V0AppShell({
                 </div>
                 {showDestinationError ? <p className="text-sm text-destructive">Select a destination from the suggestions to continue.</p> : null}
               </div>
+
+              {isBroadDestination ? (
+                <div className="space-y-4 border-y border-border py-5">
+                  <div>
+                    <h2 className="text-sm font-semibold text-foreground">Plan the route</h2>
+                    <p className="mt-1 text-sm text-muted-foreground">Travelplanio can choose a practical route, or you can set the city order.</p>
+                  </div>
+                  <div className="grid grid-cols-2 rounded-lg bg-secondary p-1" role="group" aria-label="Route planning mode">
+                    <button type="button" onClick={() => { setRouteChoice("automatic"); setRouteError(null); }} className={`h-10 rounded-md px-3 text-sm font-medium transition-colors ${routeChoice === "automatic" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>Recommended route</button>
+                    <button type="button" onClick={() => { setRouteChoice("custom"); setRouteError(null); }} className={`h-10 rounded-md px-3 text-sm font-medium transition-colors ${routeChoice === "custom" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>Choose cities</button>
+                  </div>
+                  {routeChoice === "custom" ? <ItineraryBaseSelector bases={visibleItineraryBases} maxBases={maxBaseCount} onChange={(bases) => { setItineraryBases(bases); setRouteError(null); }} /> : <p className="text-sm text-muted-foreground">The route will use up to {maxBaseCount} {maxBaseCount === 1 ? "city" : "cities"} based on your trip length.</p>}
+                  {routeError ? <p className="text-sm text-destructive">{routeError}</p> : null}
+                </div>
+              ) : null}
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-2">

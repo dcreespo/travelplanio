@@ -1,13 +1,13 @@
 # Travelplanio Product Scope
 
-Travelplanio is an AI-powered itinerary planner for one destination at a time. It helps travelers quickly generate, save, edit, map, and collaborate on simple day-by-day travel plans.
+Travelplanio is an AI-powered itinerary planner for city, regional, and country travel scopes. It helps travelers quickly generate, save, edit, map, and collaborate on simple day-by-day travel plans.
 
 ## Product Goals
 
 - Visitors can understand Travelplanio from an SEO-focused landing page and convert to sign up.
 - Visitors can open the itinerary creation form and enter destination/dates before creating an account.
 - Users can sign up, log in, and manage their own saved itineraries.
-- Users can generate a structured itinerary for one destination using optional start and end dates.
+- Users can generate a structured single-base or multi-base itinerary for a selected city, region, or country using optional start and end dates.
 - Users can save, revise, reorder, and collaborate on generated itineraries.
 - Users can privately invite existing Travelplanio users to collaborate on an itinerary.
 - Users can upgrade through Stripe-hosted Checkout and manage billing through the Stripe-hosted Customer Portal.
@@ -18,8 +18,10 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 - Next.js App Router web app with TypeScript and pnpm.
 - Supabase Auth using email and password.
 - User profile data includes username and display name.
-- Itinerary generation supports one destination at a time.
-- The generation form asks for destination plus optional start and end dates.
+- Itinerary generation supports one selected city, region, or country scope at a time.
+- City trips use one base. Regional and country trips let Travelplanio choose an ordered route or let users choose city bases within the selected scope.
+- Multi-base trips assign every day to one city base and show approximate inter-base transitions separately from visitable stops.
+- The generation form asks for destination plus optional start and end dates, and reveals compact route controls only for broad scopes.
 - Signed-out visitors can fill the generation form, but actual itinerary generation requires sign-up or sign-in.
 - When a signed-out visitor submits the generation form, the auth modal appears and successful auth resumes itinerary generation with the pending destination and dates.
 - If dates are omitted, the generated itinerary defaults to one day.
@@ -60,7 +62,8 @@ Travelplanio is an AI-powered itinerary planner for one destination at a time. I
 
 ## Out of Scope for MVP
 
-- Multi-destination trips.
+- Multi-country trips and post-creation editing of a trip's selected geographic scope or ordered base sequence.
+- Dedicated road-trip planning, live transport schedules, ticket booking, and lodging booking.
 - Public itinerary discovery.
 - Anonymous collaboration.
 - Anyone-with-link editing.

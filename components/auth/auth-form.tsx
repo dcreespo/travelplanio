@@ -7,6 +7,7 @@ import { GenerationOverlay } from "@/components/app/generation-overlay";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { AuthActionState } from "@/lib/auth/actions";
+import { serializeItineraryBases, type SelectedItineraryBase } from "@/components/app/itinerary-base-selector";
 import { getDictionary } from "@/lib/i18n/dictionaries";
 
 type AuthFormProps = {
@@ -16,6 +17,9 @@ type AuthFormProps = {
     destination: string;
     destinationPlaceId: string;
     destinationSessionToken?: string;
+    destinationKind?: "city" | "region" | "country" | null;
+    routeChoice?: "automatic" | "custom";
+    itineraryBases?: SelectedItineraryBase[];
     startDate: string;
     endDate: string;
   } | null;
@@ -40,6 +44,9 @@ export function AuthForm({ action, mode, pendingItinerary, postAuthRedirect, onN
             <input type="hidden" name="pendingDestination" value={pendingItinerary.destination} />
             <input type="hidden" name="pendingDestinationPlaceId" value={pendingItinerary.destinationPlaceId} />
             <input type="hidden" name="pendingDestinationSessionToken" value={pendingItinerary.destinationSessionToken ?? ""} />
+            <input type="hidden" name="pendingDestinationKind" value={pendingItinerary.destinationKind ?? ""} />
+            <input type="hidden" name="pendingRouteChoice" value={pendingItinerary.routeChoice ?? "custom"} />
+            <input type="hidden" name="pendingItineraryBases" value={serializeItineraryBases(pendingItinerary.itineraryBases ?? [])} />
             <input type="hidden" name="pendingStartDate" value={pendingItinerary.startDate} />
             <input type="hidden" name="pendingEndDate" value={pendingItinerary.endDate} />
           </>

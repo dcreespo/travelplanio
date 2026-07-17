@@ -1,10 +1,11 @@
 import type { ItineraryGenerationInput } from "@/lib/itinerary/schema";
+import type { GeographicScopeKind } from "@/lib/itinerary/geography";
 
 type BuildItineraryPromptInput = ItineraryGenerationInput & {
   dayCount: number;
 };
 
-export const itineraryPromptVersion = "travelplanio-itinerary-v3";
+export const itineraryPromptVersion = "travelplanio-itinerary-v5";
 
 export function buildItineraryPrompt({
   destination,
@@ -48,4 +49,54 @@ Rules:
 - Lunch and dinner must be specific restaurants, cafés, food halls, markets, or casual dining places likely to exist on Google Maps.
 - Do not generate airport arrival, hotel check-in, lodging, luggage, transfer-only, arrival/departure, commute-only, taxi/rideshare, or generic "get settled" stops.
 - Avoid generic entries like "explore downtown", "walk around the old town", "local café", or "shopping time" unless tied to one specific mappable place.`;
+}
+
+export function buildMultiBaseItineraryPrompt({
+  destination,
+  startDate,
+  endDate,
+  dayCount,
+  scopeKind,
+  maxBaseCount,
+  confirmedBases,
+  contractCorrection,
+}: BuildItineraryPromptInput & {
+  scopeKind: Exclude<GeographicScopeKind, "unknown" | "city">;
+  maxBaseCount: number;
+  confirmedBases: Array<{ key: string; name: string }>;
+  contractCorrection?: string;
+}) {
+  const dateInstruction = startDate && endDate ? `Use dates from ${startDate} through ${endDate}.` : "No dates were provided. Generate exactly one day and use null for date fields.";
+  const routeInstruction = confirmedBases.length
+    ? `Use exactly these bases in this order and repeat them unchanged in bases: ${JSON.stringify(confirmedBases)}. Do not add, remove, rename, or reorder them.`
+    : `Choose between 1 and ${maxBaseCount} practical city bases inside ${destination}. Favor fewer bases and give each base enough time to be useful.`;
+  const correctionInstruction = contractCorrection
+    ? `A previous output was rejected for this reason: ${contractCorrection} Correct that issue and verify every day against the route rules before responding.`
+    : "";
+
+  return `Create a practical itinerary for the selected ${scopeKind} ${destination}.
+
+Language: English.
+${dateInstruction}
+Number of days: ${dayCount}.
+${routeInstruction}
+${correctionInstruction}
+
+Route rules:
+- Return structured data only matching the schema and include every key.
+- Every base needs a short stable key, a real city name, and a Google-searchable placeQuery.
+- Assign every day to one baseKey and group days for the same base consecutively.
+- The first day has transfer set to null and exactly 6 stops.
+- When baseKey changes, include a start-of-day transfer and exactly 4 stops in this order: lunch meal, afternoon activity, afternoon activity, dinner meal.
+- Days without a base change have transfer set to null and exactly 6 stops in this order: morning activity, morning activity, lunch meal, afternoon activity, afternoon activity, dinner meal.
+- Transfer mode must be train, driving, flight, ferry, bus, or other. Duration and summary are approximate and must not claim live schedule or ticket information.
+
+Place rules:
+- Every stop must be a real, specific, visitable place inside that day's city base.
+- Include placeQuery as "<official place name>, <base city>, <country>".
+- Do not include Google Place IDs, coordinates, provider payloads, phone numbers, ratings, opening hours, or photo data.
+- Order each day as a geographically sensible route with minimal obvious backtracking.
+- Use realistic durations and short card-friendly descriptions.
+- Lunch and dinner must be specific restaurants, cafes, food halls, markets, or casual dining places.
+- Do not generate airports, lodging, luggage, transfer-only activities, check-in, arrival/departure chores, taxi/rideshare stops, or generic exploration entries.`;
 }

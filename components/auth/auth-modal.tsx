@@ -7,12 +7,16 @@ import { X } from "lucide-react";
 import { AuthForm } from "@/components/auth/auth-form";
 import { Button } from "@/components/ui/button";
 import { loginAction, signupAction } from "@/lib/auth/actions";
+import type { SelectedItineraryBase } from "@/components/app/itinerary-base-selector";
 
 type AuthMode = "login" | "signup";
 export type PendingItineraryDraft = {
   destination: string;
   destinationPlaceId: string;
   destinationSessionToken?: string;
+  destinationKind?: "city" | "region" | "country" | null;
+  routeChoice?: "automatic" | "custom";
+  itineraryBases?: SelectedItineraryBase[];
   startDate: string;
   endDate: string;
 };

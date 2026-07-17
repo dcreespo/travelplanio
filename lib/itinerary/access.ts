@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 
 import { canUseCollaboration } from "@/lib/billing/entitlements";
+import type { GeographicScopeKind, PlanningMode } from "@/lib/itinerary/geography";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export type SupabaseServerClient = Awaited<ReturnType<typeof createSupabaseServerClient>>;
@@ -23,6 +24,12 @@ export type AccessItinerary = {
   owner_id: string;
   start_date: string | null;
   destination: string;
+  destination_google_place_id?: string | null;
+  destination_kind?: GeographicScopeKind;
+  planning_mode?: PlanningMode;
+  destination_latitude?: number | null;
+  destination_longitude?: number | null;
+  destination_viewport?: unknown;
   is_public?: boolean | null;
 };
 
@@ -129,7 +136,7 @@ export async function requireItineraryOwner(itineraryId: string) {
   const user = await getAuthenticatedUser(supabase);
   const { data: itinerary, error } = await supabase
     .from("itineraries")
-    .select("id, owner_id, start_date, destination, is_public")
+    .select("id, owner_id, start_date, destination, destination_google_place_id, destination_kind, planning_mode, destination_latitude, destination_longitude, destination_viewport, is_public")
     .eq("id", itineraryId)
     .eq("owner_id", user.id)
     .single();
@@ -146,7 +153,7 @@ export async function requireItineraryEditorAccess(itineraryId: string) {
   const user = await getAuthenticatedUser(supabase);
   const { data: itinerary, error } = await supabase
     .from("itineraries")
-    .select("id, owner_id, start_date, destination, is_public")
+    .select("id, owner_id, start_date, destination, destination_google_place_id, destination_kind, planning_mode, destination_latitude, destination_longitude, destination_viewport, is_public")
     .eq("id", itineraryId)
     .single();
 

@@ -1,3 +1,5 @@
+import type { GeographicScopeKind, PlanningMode, TransferMode } from "@/lib/itinerary/geography";
+
 export type ActivityPlaceImage = {
   id: string;
   provider: "google_places" | "wikimedia" | "unsplash" | "local";
@@ -37,8 +39,34 @@ export type ActivityTransferEstimate = {
   distance_meters: number | null;
 };
 
+export type ItineraryBase = {
+  id: string;
+  itinerary_id: string;
+  label: string;
+  formatted_address: string | null;
+  google_place_id: string | null;
+  place_kind: "city" | "unknown";
+  latitude: number | null;
+  longitude: number | null;
+  viewport: unknown;
+  sort_order: number;
+};
+
+export type ItineraryTransfer = {
+  id: string;
+  itinerary_id: string;
+  day_id: string;
+  from_base_id: string;
+  to_base_id: string;
+  transport_mode: TransferMode;
+  estimated_duration_minutes: number | null;
+  summary: string | null;
+  sort_order: number;
+};
+
 export type ItineraryDay = {
   id: string;
+  base_id?: string | null;
   day_number: number;
   date: string | null;
   title: string | null;
@@ -46,6 +74,7 @@ export type ItineraryDay = {
   sort_order: number;
   activities: ItineraryActivity[];
   transfer_estimates: ActivityTransferEstimate[];
+  itinerary_transfers?: ItineraryTransfer[];
 };
 
 export type ItineraryViewModel = {
@@ -53,10 +82,17 @@ export type ItineraryViewModel = {
   owner_id?: string;
   title: string;
   destination: string;
+  destination_google_place_id?: string | null;
+  destination_kind?: GeographicScopeKind;
+  planning_mode?: PlanningMode;
+  destination_latitude?: number | null;
+  destination_longitude?: number | null;
+  destination_viewport?: unknown;
   start_date: string | null;
   end_date: string | null;
   is_public: boolean;
   is_favorite: boolean;
+  bases?: ItineraryBase[];
   days: ItineraryDay[];
 };
 

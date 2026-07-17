@@ -89,6 +89,7 @@ export const resolvedAiActivitySchema = aiActivityCandidateSchema.safeExtend({
 });
 
 export const aiEditableDaySchema = z.object({
+  baseId: z.string().uuid().nullable().optional(),
   dayNumber: z.number().int().positive(),
   date: z.string().date().nullable(),
   title: z.string().trim().min(1).max(180),

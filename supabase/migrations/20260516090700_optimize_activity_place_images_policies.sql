@@ -1,5 +1,6 @@
 drop policy if exists "Owners can read activity place images" on public.activity_place_images;
 drop policy if exists "Public can read shared activity place images" on public.activity_place_images;
+drop policy if exists "Visible activity place images can be read" on public.activity_place_images;
 drop policy if exists "Owners can insert activity place images" on public.activity_place_images;
 drop policy if exists "Owners can update activity place images" on public.activity_place_images;
 drop policy if exists "Owners can delete activity place images" on public.activity_place_images;

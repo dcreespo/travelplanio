@@ -6,10 +6,12 @@ import { ChevronRight, Clock, Sparkles } from "lucide-react";
 
 import { DatePickerField } from "@/components/app/date-picker-field";
 import { DestinationAutocomplete, type SelectedDestination } from "@/components/app/destination-autocomplete";
+import { ItineraryBaseSelector, type SelectedItineraryBase } from "@/components/app/itinerary-base-selector";
 import { openAuthModal } from "@/components/auth/auth-modal";
 import { Button } from "@/components/ui/button";
 import { analyticsEvents, trackEvent } from "@/lib/analytics/client";
 import { getMaxInclusiveEndDate, getRequestedItineraryDayCount } from "@/lib/itinerary/dates";
+import { getMaximumBaseCount } from "@/lib/itinerary/geography";
 
 export function GuestCreateShell({
   maxDaysPerTrip = 3,
@@ -18,9 +20,12 @@ export function GuestCreateShell({
 }) {
   const [destination, setDestination] = useState("");
   const [selectedDestination, setSelectedDestination] = useState<SelectedDestination | null>(null);
+  const [routeChoice, setRouteChoice] = useState<"automatic" | "custom">("automatic");
+  const [itineraryBases, setItineraryBases] = useState<SelectedItineraryBase[]>([]);
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [showDestinationError, setShowDestinationError] = useState(false);
+  const [routeError, setRouteError] = useState<string | null>(null);
 
   function handleEndDateChange(value: string) {
     const maxEndDate = startDate ? getMaxInclusiveEndDate(startDate, maxDaysPerTrip) : undefined;
@@ -42,6 +47,11 @@ export function GuestCreateShell({
       return;
     }
 
+    if (isBroadDestination && routeChoice === "custom" && visibleItineraryBases.length === 0) {
+      setRouteError("Add at least one city base for this trip.");
+      return;
+    }
+
     trackEvent(analyticsEvents.generateAiItineraryClicked, {
       surface: "public_new",
       day_count: dayCount,
@@ -53,6 +63,9 @@ export function GuestCreateShell({
       destination: selectedDestination.description,
       destinationPlaceId: selectedDestination.placeId,
       destinationSessionToken: selectedDestination.sessionToken,
+      destinationKind: selectedDestination.geographicKind,
+      routeChoice: isBroadDestination ? routeChoice : "custom",
+      itineraryBases: visibleItineraryBases,
       startDate,
       endDate,
     });
@@ -61,6 +74,9 @@ export function GuestCreateShell({
   const dayCount = getRequestedItineraryDayCount(startDate, endDate);
   const today = new Date().toISOString().split("T")[0];
   const maxEndDate = startDate ? getMaxInclusiveEndDate(startDate, maxDaysPerTrip) : undefined;
+  const maxBaseCount = getMaximumBaseCount(dayCount);
+  const visibleItineraryBases = itineraryBases.slice(0, maxBaseCount);
+  const isBroadDestination = selectedDestination?.geographicKind === "region" || selectedDestination?.geographicKind === "country";
 
   return (
     <main className="mx-auto max-w-7xl px-4 pb-16 pt-32 sm:px-6 lg:px-8">
@@ -75,7 +91,7 @@ export function GuestCreateShell({
 
         <form onSubmit={handleSubmit} className="space-y-6 rounded-2xl border border-border bg-card p-6 shadow-2xl shadow-primary/5">
           <div className="space-y-2">
-            <label className="text-sm font-medium text-foreground">Which city are you visiting?</label>
+            <label className="text-sm font-medium text-foreground">Where are you going?</label>
             <div className="relative">
               <DestinationAutocomplete
                 value={destination}
@@ -86,6 +102,9 @@ export function GuestCreateShell({
                 selectedDestination={selectedDestination}
                 onSelectedDestinationChange={(nextDestination) => {
                   setSelectedDestination(nextDestination);
+                  setRouteChoice("automatic");
+                  setItineraryBases([]);
+                  setRouteError(null);
                   if (nextDestination) setShowDestinationError(false);
                   if (nextDestination) {
                     trackEvent(analyticsEvents.destinationSelected, {
@@ -102,6 +121,21 @@ export function GuestCreateShell({
             </div>
             {showDestinationError ? <p className="text-sm text-destructive">Select a destination from the suggestions to continue.</p> : null}
           </div>
+
+          {isBroadDestination ? (
+            <div className="space-y-4 border-y border-border py-5">
+              <div>
+                <h2 className="text-sm font-semibold text-foreground">Plan the route</h2>
+                <p className="mt-1 text-sm text-muted-foreground">Use a recommended route or choose the city order yourself.</p>
+              </div>
+              <div className="grid grid-cols-2 rounded-lg bg-secondary p-1" role="group" aria-label="Route planning mode">
+                <button type="button" onClick={() => { setRouteChoice("automatic"); setRouteError(null); }} className={`h-10 rounded-md px-3 text-sm font-medium transition-colors ${routeChoice === "automatic" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>Recommended route</button>
+                <button type="button" onClick={() => { setRouteChoice("custom"); setRouteError(null); }} className={`h-10 rounded-md px-3 text-sm font-medium transition-colors ${routeChoice === "custom" ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>Choose cities</button>
+              </div>
+              {routeChoice === "custom" ? <ItineraryBaseSelector bases={visibleItineraryBases} maxBases={maxBaseCount} onChange={(bases) => { setItineraryBases(bases); setRouteError(null); }} /> : <p className="text-sm text-muted-foreground">Travelplanio will use up to {maxBaseCount} {maxBaseCount === 1 ? "city" : "cities"}.</p>}
+              {routeError ? <p className="text-sm text-destructive">{routeError}</p> : null}
+            </div>
+          ) : null}
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">

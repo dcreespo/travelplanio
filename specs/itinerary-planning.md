@@ -1,20 +1,23 @@
 # Itinerary Planning
 
-Travelplanio lets authenticated users generate, save, favorite, delete, edit, map, and collaborate on day-by-day itineraries for a single destination. The itinerary detail page is a premium planning workspace with a primary itinerary panel and a supporting selected-day map.
+Travelplanio lets authenticated users generate, save, favorite, delete, edit, map, and collaborate on day-by-day itineraries for a selected city, region, or country. The itinerary detail page is a premium planning workspace with a primary itinerary panel and a supporting selected-day map.
 
 ## User Capabilities
 
-- Users can enter a destination and optional start and end dates.
+- Users can select a city, region, or country and optional start and end dates from one destination search.
+- City trips proceed with one city base. Regional and country trips let users choose an automatic route or an ordered set of city bases inside the selected scope.
+- Broad trips use at most 1 base for 1-3 days, 2 for 4-6 days, 3 for 7-10 days, 4 for 11-14 days, and 5 for 15-21 days.
+- Every itinerary day belongs to one city base. A base-changing day starts with a separate approximate transfer and uses a reduced four-stop schedule; full days retain the six-stop schedule.
 - Users must select a Google Places destination suggestion before itinerary generation is enabled.
 - Users see Google Places destination suggestions while typing, and typed text is not enough to generate until a suggestion is selected.
 - Users select optional start and end dates through a styled Travelplanio calendar picker instead of browser-native date inputs, with a mobile bottom-sheet presentation on small screens and weeks starting on Monday.
 - Users see a full-screen itinerary-generation overlay while authenticated generation is in progress.
-- Users receive a day-by-day itinerary for one destination.
+- Users receive a day-by-day itinerary whose activities are validated against the assigned city base rather than scattered across the selected country or region.
 - Users can give one-click structured usefulness feedback after successful AI generation.
 - Users can create a blank itinerary canvas when they cannot or do not want to use AI generation. Blank itineraries create the trip and day structure without activities and do not record AI usage.
 - Users without dates receive a one-day itinerary by default.
 - Users with dates receive one itinerary day per calendar day in the selected range.
-- Each generated day includes two morning activities, one lunch place, two afternoon activities, and one dinner place.
+- Full generated days include two morning activities, one lunch place, two afternoon activities, and one dinner place. Base-changing days contain a start-of-day transfer, lunch, two afternoon activities, and dinner.
 - Users can save generated itineraries to their account.
 - Trip Pass can only unlock an existing saved itinerary. It is not used to create a future premium trip.
 - Users can favorite and unfavorite saved itineraries from the dashboard with optimistic feedback.
@@ -48,6 +51,7 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Adding an activity at a specific insertion point shifts later activities in that day and refreshes the coordinate-based transfer-time display for the new order.
 - Users can view activities grouped by day in a premium itinerary workspace.
 - Users see compact trip-level header stats for total itinerary days, total stops, and approximate total time.
+- Multi-base users see restrained city-base context for each day and a non-reorderable approximate transfer row before stops when the base changes. Transfers contribute to approximate total time but not stop counts, activity limits, map pins, or drag-and-drop.
 - Approximate total time is derived from activity durations plus the same coordinate-based approximate transfer times displayed between consecutive stops. Missing coordinates contribute 0 transfer minutes rather than blocking the total.
 - Empty itinerary days still count as days, but contribute 0 stops and 0 minutes.
 - Users switch days with informative horizontally scrollable day tabs that show the day number plus secondary metadata such as weekday, flexible dates, stop count, or empty state. Day-tab scroll controls stay visible with their extra side gutters only when the tab strip actually overflows.
@@ -104,7 +108,7 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Map POI discovery uses native Google Maps JavaScript API POI labels/icons on the dark map; selected POI details and add-to-trip validation still use server-side Google Places routes.
 - Google Places Photos are the primary image provider for activities with valid Google Place IDs.
 - Initial AI-generated itinerary activities must all resolve to valid Google Places with coordinates before persistence; unresolved, wrong-city, missing-coordinate, duplicate, wrong-destination-scope, or invalid generated stops reject the generation or are repaired internally instead of saving broken mapped activities.
-- Initial generated itineraries stay close to the selected city by default. Generated stop resolution uses the selected destination Place Details viewport when available, with only a modest buffer for small municipalities, and otherwise uses a tight trip-length-aware fallback radius. Nearby-area or metro-region expansion is not part of the MVP default.
+- Initial generated activities stay close to their assigned city base. Resolution uses that base's Place Details viewport when available, with only a modest buffer for small municipalities, and otherwise uses a tight trip-length-aware fallback radius. A parent region or country is used to validate city bases, never as the activity-resolution radius.
 - AI-suggested new or replacement mapped activities are resolved and validated through Google Places before they become persisted or map-visible activities, with app-level dedupe and rate limits applied through the Google gateway.
 - Place-changing AI edit previews, including full-trip regeneration, selected-day regeneration, day pace changes, and activity replacement or nearby alternatives, use the same selected-destination viewport validation, tight fallback radius, scoped repair fallback, and invalid-stop rejection rules as initial itinerary generation. AI title, day title/description, and non-place activity detail edits do not call Google Places.
 - AI-suggested place resolution prefers valid POI-like Google Places results and rejects invalid generated-stop types such as airports, lodging/hotels, intersections, routes, street addresses, and generic geocode-like results.
@@ -143,7 +147,8 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Creation date pickers prevent users from selecting more days than the current tier permits before submit, while server actions still enforce max trip length.
 - Premium limit states only offer Trip Pass checkout when an existing itinerary ID is available and the current saved itinerary can be unlocked. Creation-time limits without an itinerary offer Pro where applicable or continuing within current limits.
 - Pro AI limit states explain the monthly reset instead of showing Pro or Trip Pass purchase prompts. Trip Pass AI limit states offer Pro as the next account-wide option, not another Trip Pass for the same itinerary.
-- Active Trip Pass itineraries cannot change destination; users must create a new trip for a different city.
+- Active Trip Pass itineraries cannot change their selected scope or ordered city bases; users must create a new trip for a different route.
+- Full-trip regeneration preserves the selected scope and ordered base sequence. Day and activity AI edits, manual additions, and POI additions validate against the selected day's base.
 - Activity add server actions validate selected Google Places IDs server-side, ensure selected places are near the trip destination, and do not persist arbitrary free-text places as mapped activities.
 - AI edit apply actions validate owner or editor access server-side, pass through an owner/trip entitlement boundary, preserve day/activity membership constraints, and clear stale persisted transfer estimates when places, order, or durations change so coordinate-based UI estimates are recalculated from current activities.
 - Transfer estimates are stored separately from activity rows because they depend on consecutive stop pairs and ordering.
