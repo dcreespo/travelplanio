@@ -27,7 +27,6 @@ type GoogleMediaRequest = {
   photoName: string;
   maxWidthPx: number;
   context: GoogleRequestContext;
-  revalidate?: number;
 };
 
 type RateBucket = {
@@ -297,7 +296,7 @@ async function executeGoogleJson<T>(input: GoogleJsonRequest): Promise<T> {
         ...(input.fieldMask ? { "X-Goog-FieldMask": input.fieldMask } : {}),
       },
       body: input.body === undefined ? undefined : JSON.stringify(input.body),
-      next: input.revalidate ? { revalidate: input.revalidate } : undefined,
+      next: input.revalidate !== undefined ? { revalidate: input.revalidate } : undefined,
     });
 
     const text = await response.text();
@@ -388,9 +387,7 @@ export async function fetchGooglePlacePhotoMedia(input: GoogleMediaRequest) {
   const startedAt = Date.now();
 
   try {
-    const response = await fetch(url, {
-      next: input.revalidate ? { revalidate: input.revalidate } : undefined,
-    });
+    const response = await fetch(url, { cache: "no-store" });
 
     logGoogleCall({
       api: "photo",
