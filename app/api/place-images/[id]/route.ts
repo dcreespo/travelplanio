@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { fetchGooglePlacePhotoMedia } from "@/lib/google/gateway";
+import { getGooglePlacePhotoMetadata } from "@/lib/places/google";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 const SIZE_PRESETS = {
@@ -19,23 +20,29 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const supabase = await createSupabaseServerClient();
   const { data: image } = await supabase
     .from("activity_place_images")
-    .select("id, provider, provider_photo_name")
+    .select("id, provider, provider_reference")
     .eq("id", id)
     .single();
 
-  if (!image?.provider_photo_name || image.provider !== "google_places") {
+  if (!image?.provider_reference || image.provider !== "google_places") {
     return NextResponse.json({ error: "Image not found." }, { status: 404 });
   }
 
   try {
+    const metadata = await getGooglePlacePhotoMetadata(image.provider_reference);
+
+    if (!metadata) {
+      return NextResponse.json({ error: "Photo unavailable." }, { status: 404 });
+    }
+
     const providerResponse = await fetchGooglePlacePhotoMedia({
-      photoName: image.provider_photo_name,
+      photoName: metadata.providerPhotoName,
       maxWidthPx,
       context: {
         source: "photoMedia.render",
+        placeId: image.provider_reference,
         requestId: id,
       },
-      revalidate: 3600,
     });
 
     if (!providerResponse.ok || !providerResponse.body) {
@@ -46,7 +53,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       status: 200,
       headers: {
         "Content-Type": providerResponse.headers.get("content-type") ?? "image/jpeg",
-        "Cache-Control": "private, max-age=3600",
+        "Cache-Control": "private, no-store",
       },
     });
   } catch {

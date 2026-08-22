@@ -957,7 +957,7 @@ export async function getGooglePlacePhotoMetadata(placeId: string): Promise<Goog
       placeId,
       languageCode: "en",
       fieldMask: googleFieldMasks.photoMetadata,
-      revalidate: 86_400,
+      revalidate: 0,
       source: "places.photoMetadata",
       sku: googleSku.placeDetailsEssentialsIdsOnly,
     });

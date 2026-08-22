@@ -109,7 +109,7 @@ Travelplanio lets authenticated users generate, save, favorite, delete, edit, ma
 - Place-changing AI edit previews, including full-trip regeneration, selected-day regeneration, day pace changes, and activity replacement or nearby alternatives, use the same selected-destination viewport validation, tight fallback radius, scoped repair fallback, and invalid-stop rejection rules as initial itinerary generation. AI title, day title/description, and non-place activity detail edits do not call Google Places.
 - AI-suggested place resolution prefers valid POI-like Google Places results and rejects invalid generated-stop types such as airports, lodging/hotels, intersections, routes, street addresses, and generic geocode-like results.
 - Google-derived place type is the primary persisted category when available; AI category is a fallback/editorial label only when Google does not provide a useful type.
-- Photo metadata is stored as durable provider references and attribution data, while renderable media is resolved server-side through safe application routes.
+- Google Place IDs and photo attribution data are durable, while expiring Google photo resource names and renderable media are resolved fresh through safe server routes without application caching.
 - Dashboard hero images prefer the first Day 1 activity photo, then the first mapped activity photo, then local fallback imagery.
 - Collaborator itinerary views may render the same place photos only through access-checked server routes.
 - Google Maps JavaScript API is used for interactive map display.

@@ -149,7 +149,7 @@ Travelplanio is a production-oriented Next.js App Router application with server
 - MVP generation can use AI-provided place candidates and place queries, then enrich matches with Places API New text search and details.
 - Place enrichment uses confidence checks such as provider type, display-name fit, selected-destination viewport or tight fallback radius, and coordinate availability before treating generated stops as mapped. MVP generation stays close to the selected city and does not expand to nearby metro areas unless a future nearby-area option is explicitly added.
 - Persist Google Place IDs, display names, addresses, coordinates, and minimal provider metadata.
-- Persist Google Places photo resource names and attribution metadata separately from temporary render URLs.
+- Persist the Google Place ID and attribution metadata, but resolve a fresh, non-durable Google photo resource name and media response when an image is rendered; do not application-cache photo resource names or media responses.
 - Render persisted coordinates in Google Maps JavaScript API with the fixed dark base style.
 - Itinerary map rendering is driven by explicit selected-day map points from the workspace shell, not by all itinerary days internally.
 - Native Google POIs are displayed by the Google Maps base map; selecting a POI uses the server-side POI details route by place ID and does not require viewport polling.
